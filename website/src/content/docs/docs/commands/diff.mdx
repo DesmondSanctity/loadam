@@ -1,0 +1,60 @@
+---
+title: loadam diff
+description: Probe a live API and report every spec-vs-reality mismatch.
+---
+
+`loadam diff <spec> --target <url>` calls every operation in your spec against a live API and reports every mismatch as a severity-graded Markdown report.
+
+## Usage
+
+```bash
+loadam diff ./openapi.yaml --target https://api.example.com -o drift.md
+loadam diff ./openapi.yaml --target $URL --json | jq .summary
+```
+
+## Flags
+
+| Flag                | Default        | Description                                              |
+| ------------------- | -------------- | -------------------------------------------------------- |
+| `--target <url>`    | env            | Base URL. Same precedence as `loadam test`.              |
+| `-o, --out <file>`  | `./drift.md`   | Where to write the Markdown report.                      |
+| `--json`            | off            | Machine-readable output alongside the Markdown.          |
+| `--timeout <ms>`    | `5000`         | Per-request timeout.                                     |
+| `--concurrency <n>` | `4`            | Parallel probe requests.                                 |
+
+## What it catches
+
+| Severity  | Example                                                              |
+| --------- | -------------------------------------------------------------------- |
+| `error`   | Endpoint returns 500. Endpoint returns a status not declared in spec. |
+| `warning` | Response body missing declared fields. Extra undocumented fields.    |
+| `info`    | Response header set but not documented.                              |
+
+## Example output
+
+```markdown
+# API drift · https://api.example.com · 2 errors, 3 warnings
+
+## GET /pets/{id}
+- ❌ **error** - undocumented 500 on `id="42"` (declared: 200, 404)
+- ⚠️ **warning** - extra field `internal_ref` (undeclared)
+
+## POST /orders
+- ⚠️ **warning** - 202 returned; spec only declares 201
+```
+
+## In CI
+
+Combine with `--json` and exit-code checks:
+
+```bash
+loadam diff ./openapi.yaml --target $URL --json > drift.json
+jq -e '.summary.errors == 0' drift.json
+```
+
+Or use the session archive: every diff run is archived, and `loadam show <id>` prints the drift Markdown inline.
+
+## Related
+
+- [Session archive](/docs/concepts/session-archive) - every diff run is stored.
+- [`loadam report`](/docs/commands/report) - HTML report includes drift when the session is a diff.

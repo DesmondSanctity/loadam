@@ -1,0 +1,32 @@
+---
+import LandingLayout from "~/layouts/LandingLayout.astro";
+import Nav from "~/components/landing/Nav.astro";
+import Hero from "~/components/landing/Hero.astro";
+import Pipeline from "~/components/landing/Pipeline.astro";
+import TwoSurfaces from "~/components/landing/TwoSurfaces.astro";
+import ReportShowcase from "~/components/landing/ReportShowcase.astro";
+import IRPanel from "~/components/landing/IRPanel.astro";
+import VsTable from "~/components/landing/VsTable.astro";
+import GetStarted from "~/components/landing/GetStarted.astro";
+import Faq from "~/components/landing/Faq.astro";
+import Footer from "~/components/landing/Footer.astro";
+---
+
+<LandingLayout
+  title="loadam - the OpenAPI compiler"
+  description="loadam compiles an OpenAPI spec into a k6 load test, a Schemathesis contract suite, and an MCP server for agents. One spec, four rigs. Zero telemetry. Apache 2.0."
+>
+  <Nav />
+  <main>
+    <Hero />
+    <Pipeline />
+    <TwoSurfaces />
+    <ReportShowcase />
+    <IRPanel />
+    <VsTable />
+    <GetStarted />
+    <Faq />
+  </main>
+  <Footer />
+</LandingLayout>
+

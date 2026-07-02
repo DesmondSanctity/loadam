@@ -1,0 +1,38 @@
+---
+title: loadam docs
+description: One OpenAPI spec, three production-grade rigs. Read the quick start.
+template: doc
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Welcome. loadam takes an OpenAPI spec and compiles it into three production rigs - plus a session archive and a single-file HTML report. All local. Zero telemetry.
+
+<LinkCard title="Quick start" description="Install loadam and compile your first spec in under a minute." href="/docs/quick-start" />
+
+## Commands
+
+<CardGrid>
+  <LinkCard title="loadam init" description="Parse spec → IR." href="/docs/commands/init" />
+  <LinkCard title="loadam test" description="Compile + run a k6 rig." href="/docs/commands/test" />
+  <LinkCard title="loadam contract" description="Schemathesis pytest suite." href="/docs/commands/contract" />
+  <LinkCard title="loadam mcp" description="MCP server (stdio + HTTP)." href="/docs/commands/mcp" />
+  <LinkCard title="loadam diff" description="Live drift report." href="/docs/commands/diff" />
+  <LinkCard title="loadam report" description="Single-file HTML report." href="/docs/commands/report" />
+</CardGrid>
+
+## Concepts
+
+<CardGrid>
+  <LinkCard title="The IR" description="The shape every compiler consumes." href="/docs/concepts/ir" />
+  <LinkCard title="Resource graph" description="Parent/child relationships loadam infers." href="/docs/concepts/resource-graph" />
+  <LinkCard title="Session archive" description="How runs are stored and diffed." href="/docs/concepts/session-archive" />
+  <LinkCard title="HTML report" description="Reading the artifact." href="/docs/concepts/html-report" />
+</CardGrid>
+
+## Guides
+
+<CardGrid>
+  <LinkCard title="CI with GitHub Actions" description="Copy-pasteable workflows." href="/docs/guides/ci-github-actions" />
+  <LinkCard title="Auth profiles" description="Mapping security schemes to env vars." href="/docs/guides/auth-profiles" />
+</CardGrid>

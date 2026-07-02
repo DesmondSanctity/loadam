@@ -1,0 +1,28 @@
+/* Starlight brand overrides - amber → red, matching the CLI banner + HTML report.
+   Starlight ships full light + dark palettes; we only tweak the accent + typography
+   so both themes carry the loadam brand consistently. */
+
+:root {
+  --sl-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sl-font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+/* Light theme accent (default). */
+:root,
+:root[data-theme="light"] {
+  --sl-color-accent-low: #fef3c7;
+  --sl-color-accent: #b45309;
+  --sl-color-accent-high: #78350f;
+}
+
+/* Dark theme accent. */
+:root[data-theme="dark"] {
+  --sl-color-accent-low: #422006;
+  --sl-color-accent: #f59e0b;
+  --sl-color-accent-high: #fbbf24;
+}
+
+/* Slightly warmer link hover in prose. */
+.sl-markdown-content a:not(.not-content):hover {
+  color: #dc2626;
+}

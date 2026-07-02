@@ -1,0 +1,72 @@
+---
+title: loadam report
+description: Render a single-file HTML report from an archived session.
+---
+
+`loadam report [id|prefix|latest] [--open] [-o path]` renders a **single self-contained HTML file** from any archived session - no external CDNs, no runtime JS deps, safe to attach to a CI job or drop in Slack.
+
+## Usage
+
+```bash
+loadam report latest --open
+loadam report abc12 -o ./report.html
+loadam report latest --json | jq .status
+```
+
+## Flags
+
+| Flag                | Default             | Description                                          |
+| ------------------- | ------------------- | ---------------------------------------------------- |
+| `--open`            | off                 | Open the rendered HTML in your default browser.      |
+| `-o, --out <file>`  | `./report.html`     | Output path.                                         |
+| `--json`            | off                 | Print status + metric summary to stdout.             |
+
+## What renders
+
+- **Header** - spec title, target URL, command, duration, overall status chip.
+- **Summary cards** - p95, request count, error rate, threshold counts.
+- **Per-endpoint sidebar** - live p95 + status-code distribution (1xx/2xx/3xx/4xx/5xx bars), colored dot for state.
+- **Filter chips** - All · Failed · Flaky · Passed. Pure CSS, no JS.
+- **Failure panel** - thresholds breached, with collapsible `+N more` for long lists.
+- **Drift Markdown** - verbatim when the session is a `loadam diff`.
+- **Contract failures** - when the session is a `loadam contract`.
+- **Run details** - flags, env vars (redacted), spec SHA256, IR digest.
+- **Footer** - loadam version + GitHub link.
+
+## Overall status tiers
+
+| Tier      | Pass rate    | Chip color                        |
+| --------- | ------------ | --------------------------------- |
+| `passed`  | ≥ 99%        | Green                             |
+| `flaky`   | ≥ 95%        | Amber → red gradient (brand)      |
+| `failed`  | < 95%        | Red                               |
+
+## Zero-CDN guarantee
+
+- No `<script src>` to external hosts.
+- No `<link>` to external stylesheets or fonts.
+- All charts are inline SVG.
+- Structured data is inlined as `<script type="application/json" id="loadam-data">` so downstream tooling can extract it.
+
+Verified by a test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test).
+
+## Programmatic use
+
+```ts
+import { renderReport } from "@loadam/report";
+
+const html = renderReport({
+  meta,               // session meta.json
+  k6Summaries,        // parsed k6 summary JSON
+  driftMarkdown,      // drift.md contents
+  contractFailures,   // parsed pytest JSON
+  loadamVersion: "0.2.4",
+});
+```
+
+Pure function. No I/O. See [packages/report/src](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/src).
+
+## Related
+
+- [HTML report concept](/docs/concepts/html-report) - reading the artifact.
+- [`loadam test`](/docs/commands/test) - the source of most report data.

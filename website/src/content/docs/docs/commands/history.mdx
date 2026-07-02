@@ -1,0 +1,75 @@
+---
+title: history · show · clean
+description: Browse and prune the local session archive.
+---
+
+Every `loadam test`, `contract`, and `diff` run is archived to `./loadam-out/sessions/<id>/`. Three commands manage that archive.
+
+## `loadam history`
+
+List past sessions, newest first.
+
+```bash
+loadam history
+loadam history --limit 50
+loadam history --command test
+loadam history --json | jq '.[0].sessionId'
+```
+
+| Flag                    | Default | Description                                     |
+| ----------------------- | ------- | ----------------------------------------------- |
+| `--limit <n>`           | `20`    | Max rows.                                       |
+| `--command <cmd>`       | any     | Filter to `test`, `contract`, or `diff`.        |
+| `--json`                | off     | Machine-readable list.                          |
+
+## `loadam show <id|prefix|latest>`
+
+Inspect one session. Accepts a full ID, any unambiguous prefix (git-style), or the `latest` alias.
+
+```bash
+loadam show latest
+loadam show abc12
+loadam show 20260701 --json
+```
+
+Prints command, target, spec digest, thresholds, and summary metrics. For `test` sessions, surfaces headline k6 metrics (p95, request count, error rate) from the archived `k6-*-summary.json`. For `diff` sessions, prints the archived `drift.md` inline.
+
+## `loadam clean`
+
+Prune old sessions. **Dry-run by default** - nothing is deleted unless you pass `--yes`.
+
+```bash
+loadam clean --older-than 7d          # preview
+loadam clean --older-than 30d --yes   # actually delete
+loadam clean --keep 20 --yes          # keep the 20 newest
+```
+
+| Flag                    | Default | Description                                          |
+| ----------------------- | ------- | ---------------------------------------------------- |
+| `--older-than <dur>`    | -       | Duration: `s` · `m` · `h` · `d` (e.g. `7d`).         |
+| `--keep <n>`            | -       | Keep the N newest, delete the rest.                  |
+| `--yes`                 | off     | Actually delete. Without it, dry-run.                |
+| `--json`                | off     | Machine-readable output.                             |
+
+## Storage layout
+
+```
+./loadam-out/
+  sessions/
+    20260701-121500-abc12/
+      meta.json                    - command, target, flags, thresholds
+      ir.json                      - resolved IR
+      spec.yaml                    - copy of the source spec
+      k6-smoke-summary.json        - for test sessions
+      k6-load-summary.json         - for test sessions
+      drift.md                     - for diff sessions
+      findings.json                - for contract sessions
+  sessions/.gitignore              - auto-written; keeps archives out of git
+```
+
+Sessions are **content-addressed** via spec SHA256 + IR digest. Secrets are redacted from `meta.json` (flags matching `/(token|secret|password|pass|key|credential|auth)/i` become `[redacted]`).
+
+## Related
+
+- [Session archive concept](/docs/concepts/session-archive) - why it exists.
+- [`loadam report`](/docs/commands/report) - render any session as HTML.

@@ -1,0 +1,162 @@
+---
+// Combined install + first-run band. Not a three-card install grid.
+---
+
+<section class="get">
+  <div class="container get__grid">
+    <div class="get__col get__col--install">
+      <span class="get__eyebrow">01 · install</span>
+      <h3>One binary. Node 20+.</h3>
+      <div class="get__cmd">
+        <span class="prompt">$</span>
+        <code>npm i -g loadam</code>
+      </div>
+      <p class="get__note">
+        Or <code>npx loadam &lt;command&gt;</code> · Or pin with <code>npm i -D loadam</code>.
+      </p>
+    </div>
+
+    <div class="get__connector" aria-hidden="true">
+      <div class="get__connector-line"></div>
+      <div class="get__connector-arrow">→</div>
+    </div>
+
+    <div class="get__col get__col--run">
+      <span class="get__eyebrow">02 · first run</span>
+      <h3>Point it at a spec.</h3>
+      <div class="get__cmd get__cmd--multi">
+        <div><span class="prompt">$</span> <code>export LOADAM_TARGET=https://api.example.com</code></div>
+        <div><span class="prompt">$</span> <code>loadam test ./openapi.yaml</code></div>
+        <div><span class="prompt">$</span> <code>loadam report latest --open</code></div>
+      </div>
+      <p class="get__note">
+        Interactive. Prompts for creds declared by the spec. Archives the run. Opens the HTML report.
+      </p>
+    </div>
+  </div>
+
+  <div class="get__cta container">
+    <a href="/docs/quick-start" class="btn btn--primary">Quick start →</a>
+    <a href="https://github.com/DesmondSanctity/loadam" rel="noopener" class="btn btn--ghost">
+      Star on GitHub
+    </a>
+  </div>
+</section>
+
+<style>
+  .get {
+    padding: 88px 0;
+    border-top: 1px solid var(--border);
+    background:
+      linear-gradient(180deg, transparent, rgba(245, 158, 11, 0.04));
+  }
+  .get__grid {
+    display: grid;
+    grid-template-columns: 1fr 60px 1fr;
+    gap: 0;
+    align-items: stretch;
+  }
+  .get__col {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 26px;
+  }
+  .get__eyebrow {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--brand-amber);
+    margin-bottom: 10px;
+  }
+  h3 {
+    font-size: 22px;
+    letter-spacing: -0.015em;
+    margin-bottom: 16px;
+  }
+  .get__cmd {
+    padding: 14px 16px;
+    background: var(--code-bg);
+    border: 1px solid var(--code-border);
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    color: var(--code-fg);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .get__cmd--multi {
+    display: block;
+    line-height: 1.9;
+  }
+  .get__cmd--multi div {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    white-space: nowrap;
+    overflow-x: auto;
+  }
+  .prompt {
+    color: var(--code-fg-dim);
+    user-select: none;
+  }
+  .get__cmd code {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: var(--code-fg);
+  }
+  .get__note {
+    margin-top: 14px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .get__note code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: var(--bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+  }
+  .get__connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .get__connector-line {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 50%;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
+  }
+  .get__connector-arrow {
+    position: relative;
+    background: var(--bg);
+    padding: 0 8px;
+    color: var(--brand-amber);
+    font-family: var(--font-mono);
+    font-size: 20px;
+    z-index: 1;
+  }
+  .get__cta {
+    margin-top: 36px;
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 860px) {
+    .get__grid { grid-template-columns: 1fr; gap: 16px; }
+    .get__connector { transform: rotate(90deg); height: 40px; }
+  }
+</style>

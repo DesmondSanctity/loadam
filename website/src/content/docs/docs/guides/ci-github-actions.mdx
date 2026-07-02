@@ -1,0 +1,135 @@
+---
+title: CI with GitHub Actions
+description: Wire loadam into a GitHub Actions workflow - smoke on every PR, load nightly.
+---
+
+A minimal, opinionated recipe. Drop this in `.github/workflows/loadam.yml`, replace the `TARGET` value, and you're done.
+
+## Smoke on every PR
+
+```yaml
+name: loadam smoke
+on:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg \
+            --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+            | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update && sudo apt-get install -y k6
+
+      - name: Run loadam
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          npx loadam test ./openapi.yaml --no-interactive --mode smoke --json > result.json
+          cat result.json | jq
+
+      - name: Render HTML report
+        if: always()
+        run: npx loadam report latest -o report.html
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loadam-report-${{ github.run_id }}
+          path: |
+            report.html
+            loadam-out/sessions/
+          retention-days: 14
+```
+
+## Nightly load run
+
+```yaml
+name: loadam load (nightly)
+on:
+  schedule:
+    - cron: "0 3 * * *"   # 03:00 UTC daily
+  workflow_dispatch:
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      # …install k6 as above…
+
+      - name: Load test
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: npx loadam test ./openapi.yaml --no-interactive --mode load --vus 100 --duration 5m
+
+      - name: Report
+        if: always()
+        run: npx loadam report latest -o report.html
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loadam-load-${{ github.run_id }}
+          path: report.html
+```
+
+## Contract tests in CI
+
+```yaml
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: Generate + run Schemathesis
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          npx loadam contract ./openapi.yaml --no-interactive
+          cd loadam-out/contract
+          pip install -e .
+          pytest --junit-xml=../../junit.xml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: junit, path: junit.xml }
+```
+
+## Drift monitoring
+
+Schedule `loadam diff` on a cron; fail the job when any `error`-severity item appears.
+
+```yaml
+      - name: Drift check
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+        run: |
+          npx loadam diff ./openapi.yaml --json > drift.json
+          errors=$(jq '.summary.errors' drift.json)
+          if [ "$errors" -gt 0 ]; then
+            echo "::error::$errors drift errors detected"
+            npx loadam report latest -o drift-report.html
+            exit 1
+          fi
+```
+
+## Related
+
+- [`loadam test`](/docs/commands/test) - command reference.
+- [Session archive](/docs/concepts/session-archive) - the artifact you upload.

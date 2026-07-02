@@ -1,0 +1,69 @@
+---
+title: Session archive
+description: How loadam remembers past runs - locally, append-only, content-addressed.
+---
+
+Every `loadam test`, `loadam contract`, and `loadam diff` invocation is written to `./loadam-out/sessions/<id>/`. The archive is **local-only** - it never leaves disk.
+
+## Why
+
+- Reproducibility: replay any past run's exact inputs (spec, IR, flags).
+- Diffing: compare today's p95 to yesterday's without re-running.
+- Reporting: `loadam report` renders any archived session as HTML.
+
+## Layout
+
+```
+./loadam-out/sessions/
+  20260701-121500-abc12/
+    meta.json                    command, target, flags, exit code, thresholds
+    ir.json                      resolved IR at run time
+    spec.yaml                    copy of the source spec
+    k6-smoke-summary.json        for test sessions
+    k6-load-summary.json         for test sessions
+    drift.md                     for diff sessions
+    findings.json                for contract sessions
+  .gitignore                     auto-written - keeps archives out of git
+```
+
+## Session IDs
+
+`<timestamp>-<random>` where the random suffix is a 5-char alphanumeric. Prefix-addressable like git shas:
+
+```bash
+loadam show abc12                # unambiguous prefix
+loadam show latest               # newest session
+loadam report 20260701 --open    # any unambiguous prefix
+```
+
+## Content-addressing
+
+Every session pins:
+
+- **`spec.sha256`** - the raw spec bytes.
+- **`ir.digest`** - SHA256 of the canonicalised IR JSON.
+- **`irVersion`** - the IR schema version that produced it.
+
+Two sessions with matching `spec.sha256` **and** `ir.digest` were produced by the same input against the same loadam version. Anyone comparing runs downstream can use these digests to check they're comparing apples to apples.
+
+## Redaction
+
+`meta.json` sanitizes any flag whose name matches `/(token|secret|password|pass|key|credential|auth)/i` - the value is replaced with `[redacted]` regardless of where it came from. This applies to the values in the archived flag record; secrets in `.env` files are never copied into the session.
+
+## Manage the archive
+
+```bash
+loadam history                       # list
+loadam show latest                   # inspect one
+loadam clean --older-than 7d --yes   # prune
+```
+
+## Interop with CI
+
+Session archives are self-contained. Upload the whole `loadam-out/sessions/<id>/` directory as a CI artifact and downstream jobs can `loadam report` it or `loadam show --json` it.
+
+## Related
+
+- [`loadam history`](/docs/commands/history) - inspect and prune.
+- [`loadam report`](/docs/commands/report) - render as HTML.
+- [CI with GitHub Actions](/docs/guides/ci-github-actions) - the CI recipe.

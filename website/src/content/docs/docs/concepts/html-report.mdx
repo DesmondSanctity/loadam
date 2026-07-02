@@ -1,0 +1,69 @@
+---
+title: HTML report
+description: One file, no CDN. Per-endpoint sidebar, filter chips, three-tier status.
+---
+
+`loadam report` renders any archived session as a **single self-contained HTML file**. No external CDNs, no runtime JS dependencies, no fonts pulled at load time. Safe to attach to a CI artifact store, drop in Slack, or scp to a colleague.
+
+## Anatomy
+
+- **Brand row** - mark + wordmark, gradient amber → red matching the CLI banner.
+- **Header** - spec title, target URL, command, duration, overall status chip.
+- **Summary cards** - p95, request count, error rate, threshold counts.
+- **Per-endpoint sidebar** - every operation in the spec, colored by state, with live p95 and status-code distribution bars (1xx/2xx/3xx/4xx/5xx).
+- **Filter chips** - All / Failed / Flaky / Passed. Pure CSS `:checked ~ sibling`, zero JS.
+- **Threshold panel** - breached thresholds with collapsible `+N more` for long lists.
+- **Drift Markdown** - verbatim when the session is a `loadam diff`.
+- **Run details** - flags (redacted), env vars used, spec SHA256, IR digest.
+- **Footer** - loadam version + repo link.
+
+## Overall status tiers
+
+Replaces the old binary pass/fail framing:
+
+| Tier      | Pass rate    | Header framing                              |
+| --------- | ------------ | ------------------------------------------- |
+| `passed`  | ≥ 99%        | Green chip. "All good."                     |
+| `flaky`   | ≥ 95%        | Amber chip. "Issues to investigate."        |
+| `failed`  | < 95%        | Red chip. "Why this failed."                |
+
+## Per-endpoint sub-metrics
+
+Generated k6 scripts emit two loadam-specific sub-metrics tagged with `name` and `bucket`:
+
+- `loadam_op_latency` - Trend, feeds the sidebar p95.
+- `loadam_op_status` - Counter of status-code buckets.
+
+Sentinel thresholds force k6 to surface these in `--summary-export`. The report parses them, and defensively filters them out of the failing-thresholds count. See the v0.2.4 [CHANGELOG entry](https://github.com/DesmondSanctity/loadam/blob/main/CHANGELOG.md#024---2026-05-02) for the reasoning.
+
+## Zero-CDN guarantee
+
+- No `<script src>` to external hosts.
+- No `<link href>` to external stylesheets or fonts.
+- All charts are inline SVG.
+- The inlined data payload escapes `</script>` sequences so a hostile flag value can't break out of its tag.
+
+Verified by a test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test).
+
+## Extracting structured data
+
+The report inlines its data as JSON so downstream tooling can consume it without re-parsing k6/drift output:
+
+```html
+<script type="application/json" id="loadam-data">
+  { "meta": {…}, "k6Summaries": {…}, "driftMarkdown": "…", … }
+</script>
+```
+
+```ts
+const data = JSON.parse(document.getElementById("loadam-data")!.textContent!);
+```
+
+## See it live
+
+An example report - generated against the live Swagger Petstore - is committed under [`examples/demo/`](https://github.com/DesmondSanctity/loadam/tree/main/examples/demo).
+
+## Related
+
+- [`loadam report`](/docs/commands/report) - command reference.
+- [Session archive](/docs/concepts/session-archive) - where the report reads from.

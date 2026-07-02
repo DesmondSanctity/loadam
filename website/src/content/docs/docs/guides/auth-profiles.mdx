@@ -1,0 +1,67 @@
+---
+title: Auth profiles
+description: How loadam maps OpenAPI security schemes to env vars, and how to add your own.
+---
+
+loadam reads your spec's `securitySchemes` and derives an **auth profile** for each one. Profiles are consumed by every downstream compiler - k6 injects the right headers, Schemathesis reads the same env vars, and MCP redacts secrets at runtime.
+
+## Supported schemes
+
+| Scheme                              | Kind      | Env vars                                       |
+| ----------------------------------- | --------- | ---------------------------------------------- |
+| `http` bearer                       | `bearer`  | `API_TOKEN` (or `--tokenEnv <name>`)           |
+| `apiKey` (header/query/cookie)      | `apiKey`  | `<NAME_UPPER>` (e.g. `X_API_KEY`)              |
+| `http` basic                        | `basic`   | `API_USER` + `API_PASS`                        |
+
+## Where env vars come from
+
+Precedence, highest first:
+
+1. **The shell environment** - `export API_TOKEN=…` before running loadam.
+2. **`.env`** - written interactively by `loadam test` (mode `0600`).
+3. **Interactive prompt** - masked input for `bearer` / `basic` secrets.
+
+`--no-interactive` disables step 3; required vars must then be in 1 or 2.
+
+## Import from a curl command
+
+Paste any curl you already use and loadam infers the profile:
+
+```bash
+loadam auth import 'curl https://api.example.com/pets \
+  -H "Authorization: Bearer sk-live-…"'
+```
+
+Prints:
+
+```json
+{
+  "kind": "bearer",
+  "tokenEnv": "API_TOKEN"
+}
+```
+
+Supports headers, query params, and basic auth. Detects bearer vs api-key vs basic by inspecting the auth header shape.
+
+Save it into a project file if you want:
+
+```bash
+loadam auth import 'curl … -H "X-Api-Key: …"' > auth-profile.json
+```
+
+## Multiple schemes
+
+Specs that declare multiple security schemes produce multiple profiles. Every profile is honored simultaneously - if your API requires both a bearer and an api-key header, loadam wires both.
+
+## Secrets never inlined
+
+- **k6 rigs** - env vars are read at runtime; `.env.example` is committed, `.env` is `.gitignore`'d.
+- **Schemathesis** - same pattern via `python-dotenv`.
+- **MCP server** - `auth.js` reads env at startup and redacts values from any log output.
+
+Session archive `meta.json` sanitizes any flag whose name matches `/(token|secret|password|pass|key|credential|auth)/i`.
+
+## Related
+
+- [`loadam auth import`](/docs/reference/cli#auth-import) - curl → profile.
+- [`loadam test`](/docs/commands/test) - interactive prompt flow.

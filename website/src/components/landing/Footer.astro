@@ -1,0 +1,104 @@
+---
+---
+
+<footer class="foot">
+  <div class="container foot__grid">
+    <div class="foot__brand">
+      <span class="foot__mark" aria-hidden="true"></span>
+      <div>
+        <div class="foot__word">loadam</div>
+        <div class="foot__tag">the openapi compiler · apache 2.0 · © 2026</div>
+      </div>
+    </div>
+
+    <div class="foot__cols">
+      <div class="foot__col">
+        <div class="foot__h">Docs</div>
+        <a href="/docs/quick-start">Quick start</a>
+        <a href="/docs/commands/test">Commands</a>
+        <a href="/docs/concepts/ir">Concepts</a>
+        <a href="/docs/reference/cli">CLI reference</a>
+      </div>
+      <div class="foot__col">
+        <div class="foot__h">Repo</div>
+        <a href="https://github.com/DesmondSanctity/loadam" rel="noopener">GitHub</a>
+        <a href="https://github.com/DesmondSanctity/loadam/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/DesmondSanctity/loadam/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>
+        <a href="https://github.com/DesmondSanctity/loadam/blob/main/SECURITY.md" rel="noopener">Security</a>
+      </div>
+      <div class="foot__col">
+        <div class="foot__h">Ecosystem</div>
+        <a href="https://k6.io" rel="noopener">k6</a>
+        <a href="https://schemathesis.readthedocs.io" rel="noopener">Schemathesis</a>
+        <a href="https://modelcontextprotocol.io" rel="noopener">MCP</a>
+        <a href="https://www.openapis.org" rel="noopener">OpenAPI</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .foot {
+    border-top: 1px solid var(--border);
+    padding: 56px 0 44px;
+    background: var(--bg-elev);
+  }
+  .foot__grid {
+    display: grid;
+    grid-template-columns: 1fr 2fr;
+    gap: 48px;
+    align-items: start;
+  }
+  .foot__brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .foot__mark {
+    width: 28px;
+    height: 28px;
+    background: linear-gradient(135deg, #f59e0b, #ef4444);
+    border-radius: 6px;
+  }
+  .foot__word {
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.01em;
+  }
+  .foot__tag {
+    color: var(--fg-dim);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+  }
+  .foot__cols {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 32px;
+  }
+  .foot__col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .foot__h {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-dim);
+    margin-bottom: 4px;
+  }
+  .foot__col a {
+    color: var(--fg-muted);
+    font-size: 13.5px;
+  }
+  .foot__col a:hover {
+    color: var(--brand-amber);
+  }
+  @media (max-width: 720px) {
+    .foot__grid { grid-template-columns: 1fr; gap: 32px; }
+    .foot__cols { grid-template-columns: 1fr 1fr; gap: 24px; }
+  }
+</style>

@@ -1,0 +1,107 @@
+---
+title: Quick start
+description: Compile your first OpenAPI spec with loadam in under a minute.
+---
+
+loadam is a single npm binary. Install it, point it at an OpenAPI spec, then choose which rig(s) you want: **k6** load test, **Schemathesis** contract suite, **MCP** server, or a live-API **drift** report.
+
+## 1. Install
+
+```bash
+npm i -g loadam
+```
+
+Or run without installing:
+
+```bash
+npx loadam <command>
+```
+
+Requires **Node.js 20+**. The generated rigs have their own runtimes: **k6** for load, **Python 3.10+** for contract, **Node.js 20+** for MCP.
+
+## 2. Inspect the spec
+
+```bash
+loadam init ./openapi.yaml
+```
+
+Writes `loadam.ir.json` - the intermediate representation every other command consumes. Prints a resource-graph tree so you can see the inferred `Pet → Order → User` relationships.
+
+## 3. Compile + run a k6 smoke
+
+```bash
+loadam test ./openapi.yaml --target https://api.example.com
+```
+
+Interactive by default: prompts for any auth env vars declared in the spec, writes a real `.env` (mode 0600), and offers to run the smoke test immediately. Pass `--no-interactive` for CI.
+
+Emits an 8-file k6 rig to `./loadam-out/k6/` and archives the run to `./loadam-out/sessions/<id>/`.
+
+## 4. Render the HTML report
+
+```bash
+loadam report latest --open
+```
+
+One self-contained HTML file - no CDN calls, no runtime deps. Per-endpoint sidebar with p95 and status distribution, filter chips (All · Failed · Flaky · Passed), and a three-tier overall status. Safe to attach to a CI job or drop in Slack.
+
+## 5. Generate a contract suite
+
+```bash
+loadam contract ./openapi.yaml --target https://api.example.com
+cd loadam-out/contract && pip install -e . && pytest
+```
+
+Property-based fuzzing over every declared operation via [Schemathesis](https://schemathesis.readthedocs.io).
+
+## 6. Generate an MCP server
+
+```bash
+loadam mcp ./openapi.yaml
+cd loadam-out/mcp && npm install && node bin.js       # stdio
+node bin.js --http                                    # streamable HTTP
+```
+
+Read-only by default. Opt into mutating operations with `--writes`. See [Commands / mcp](/docs/commands/mcp) to wire it into Claude Desktop, Cursor, or any MCP client.
+
+## 7. Detect drift
+
+```bash
+loadam diff ./openapi.yaml --target https://api.example.com -o drift.md
+```
+
+Probes the live API and reports every spec-vs-reality mismatch, severity-graded.
+
+## Where to next
+
+- [The IR](/docs/concepts/ir) - the shape every compiler consumes.
+- [Session archive](/docs/concepts/session-archive) - how loadam remembers past runs.
+- [HTML report](/docs/concepts/html-report) - reading the artifact.
+- [CI with GitHub Actions](/docs/guides/ci-github-actions) - wire it into your pipeline.
+
+## Set `LOADAM_TARGET` once
+
+Skip `--target` on every command:
+
+```bash
+export LOADAM_TARGET=https://staging.api.example.com
+loadam test ./openapi.yaml
+```
+
+Precedence: `--target` flag beats `LOADAM_TARGET`, which beats none.
+
+## JSON output for CI
+
+Every command supports `--json`:
+
+```bash
+loadam test ./openapi.yaml --no-interactive --json | jq .sessionId
+```
+
+## Shell completion
+
+```bash
+loadam completion bash > ~/.loadam-completion.bash
+loadam completion zsh  > "${fpath[1]}/_loadam"
+loadam completion fish > ~/.config/fish/completions/loadam.fish
+```

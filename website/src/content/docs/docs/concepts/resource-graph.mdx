@@ -1,0 +1,59 @@
+---
+title: Resource graph
+description: How loadam infers parent/child relationships between resources in your API.
+---
+
+The **resource graph** is loadam's guess at how your API's resources relate - which ones create which others, which live nested under which. It's used to order requests in the k6 rig and curate MCP tools.
+
+## Why infer it
+
+Most OpenAPI specs don't declare relationships. They have paths, operations, schemas - but no explicit statement that `POST /pets` produces the ID `GET /pets/{id}` expects, or that `Order` belongs to `Pet`. The k6 rig needs that information to send requests in an order that actually returns 2xx.
+
+## How the heuristic works
+
+The graph inference in [`@loadam/graph`](https://github.com/DesmondSanctity/loadam/tree/main/packages/graph) uses three signals in order:
+
+1. **Path segments.** `/pets/{petId}/orders` implies `Order` is a child of `Pet`.
+2. **Naming.** A schema `Order` with a field `petId` referencing `Pet.id` (via `$ref` or naming) is treated as a foreign key.
+3. **`$ref` topology.** Request bodies and response schemas that reference each other feed back into the graph.
+
+Ambiguous cases fall back to no edge - the graph errs on the side of leaving relationships out rather than inventing them.
+
+## Render it
+
+```bash
+loadam init ./openapi.yaml
+# prints, e.g.:
+# Pet
+# ├── Order
+# └── User (author)
+```
+
+Or programmatically:
+
+```ts
+import { renderGraphTree } from "@loadam/graph";
+
+console.log(renderGraphTree(ir.graph));
+```
+
+## What it enables
+
+- **k6 flow.js** walks the graph so `create → read → update → delete` on children happens after the parents exist.
+- **Stateful faker** uses the graph to seed foreign-key fields from IDs of previously-created parents, not random UUIDs.
+- **MCP tool curation** groups tools by resource so an agent sees `pet.list`, `pet.get`, `pet.create` before `order.*`.
+
+## Limitations
+
+- Deep polymorphism (`oneOf` / `discriminator`) may confuse the naming heuristic.
+- Non-noun path segments (`/health`, `/status`) become orphan nodes. That's fine - they don't participate in the flow.
+- Cross-service references aren't inferred.
+
+## Override it
+
+You can hand-author edges by editing `loadam.ir.json` between `init` and downstream commands. Not idiomatic, but supported.
+
+## Related
+
+- [The IR](/docs/concepts/ir) - where the graph lives.
+- [`loadam test`](/docs/commands/test) - the k6 rig that consumes it.

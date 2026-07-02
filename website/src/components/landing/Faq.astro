@@ -1,0 +1,151 @@
+---
+const faqs = [
+  {
+    q: "Why a compiler, not a runtime?",
+    a: "Because the value is in the shape of the output. Once loadam emits a k6 script, a pytest project, or an MCP server, that's regular code you own, commit, edit, and version-control. No opaque runtime, no daemon to keep alive, no data leaving your machine.",
+  },
+  {
+    q: "Which specs work today?",
+    a: "OpenAPI 3.x, YAML or JSON. loadam resolves $refs, walks paths, operations, params, request bodies, and responses, and reads security schemes. Petstore-class specs go end-to-end; heavy oneOf / discriminator polymorphism may need manual tweaks.",
+  },
+  {
+    q: "Does anything leave my machine?",
+    a: "No. Zero telemetry, no crash reporting, no analytics. The CLI makes network requests only when you explicitly run loadam diff --target. Generated rigs talk to the target you configure, and nothing else.",
+  },
+  {
+    q: "Is the generated code any good?",
+    a: "That's the point. Every emitted file is regular idiomatic code - no obfuscation, no runtime magic. Diff it after a spec change. Delete what you don't need. Rewrite the parts you can do better. loadam is a starting line, not a black box.",
+  },
+  {
+    q: "What about auth?",
+    a: "Bearer, apiKey (header / query / cookie), and HTTP Basic. Env-var driven - secrets are never inlined into generated code, and every generated rig reads them the same way.",
+  },
+];
+---
+
+<section class="faq">
+  <div class="container faq__grid">
+    <div class="faq__side">
+      <span class="tag">Q &amp; A</span>
+      <h2>The questions people ask first.</h2>
+      <p>
+        More in the <a href="/docs/quick-start">docs</a> and the
+        <a href="https://github.com/DesmondSanctity/loadam" rel="noopener">repo</a>. Open an issue
+        if you can't find what you need.
+      </p>
+    </div>
+
+    <div class="faq__list">
+      {
+        faqs.map((f) => (
+          <details class="faq__item">
+            <summary>
+              <span>{f.q}</span>
+              <span class="faq__t" aria-hidden="true">+</span>
+            </summary>
+            <p>{f.a}</p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq {
+    padding: 96px 0;
+    border-top: 1px solid var(--border);
+  }
+  .faq__grid {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 56px;
+    align-items: start;
+  }
+  .faq__side {
+    position: sticky;
+    top: 96px;
+  }
+  .tag {
+    display: inline-block;
+    padding: 3px 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--fg-muted);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  h2 {
+    font-size: clamp(24px, 2.8vw, 32px);
+    letter-spacing: -0.02em;
+  }
+  .faq__side p {
+    margin-top: 12px;
+    color: var(--fg-muted);
+    font-size: 14px;
+  }
+  .faq__side a {
+    color: var(--brand-amber);
+  }
+  .faq__side a:hover {
+    text-decoration: underline;
+  }
+  .faq__list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .faq__item {
+    background: transparent;
+    border-bottom: 1px solid var(--border);
+    padding: 0;
+  }
+  .faq__item summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 18px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    font-weight: 500;
+    color: var(--fg);
+    font-size: 15px;
+  }
+  .faq__item summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq__item summary:hover {
+    color: var(--brand-amber);
+  }
+  .faq__t {
+    color: var(--fg-dim);
+    font-family: var(--font-mono);
+    font-size: 20px;
+    line-height: 1;
+    transition: transform 160ms ease;
+  }
+  .faq__item[open] .faq__t {
+    transform: rotate(45deg);
+    color: var(--brand-amber);
+  }
+  .faq__item p {
+    padding: 0 4px 22px;
+    color: var(--fg-muted);
+    line-height: 1.65;
+    font-size: 14.5px;
+  }
+  @media (max-width: 860px) {
+    .faq__grid {
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+    .faq__side {
+      position: static;
+    }
+  }
+</style>

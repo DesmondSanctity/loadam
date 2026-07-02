@@ -1,0 +1,85 @@
+---
+title: CLI reference
+description: All loadam commands and their flags, in one page.
+---
+
+Every command supports `--json` for machine-readable output and `--help` for inline docs.
+
+## `loadam <command>`
+
+| Command                        | What it does                                                        |
+| ------------------------------ | ------------------------------------------------------------------- |
+| [`init`](/docs/commands/init)     | Parse spec → IR with inferred resource graph.                    |
+| [`test`](/docs/commands/test)     | Compile + optionally run k6 smoke / load. Archives the session.  |
+| [`contract`](/docs/commands/contract) | Compile a Schemathesis pytest project.                       |
+| [`mcp`](/docs/commands/mcp)       | Compile an MCP server (stdio + HTTP).                            |
+| [`diff`](/docs/commands/diff)     | Probe a live API and report spec-vs-reality drift.               |
+| [`history`](/docs/commands/history) | List archived sessions.                                        |
+| [`show <id>`](/docs/commands/history) | Inspect a session's metadata + inline summary.               |
+| [`report [id]`](/docs/commands/report) | Render a single-file HTML report.                           |
+| [`clean`](/docs/commands/history) | Prune the session archive (dry-run by default).                  |
+| `auth import <curl>`           | Infer an auth profile from a curl command.                          |
+| `update`                       | Check npm for a newer loadam version.                               |
+| `completion <shell>`           | Print bash/zsh/fish completion script.                              |
+
+## Global flags
+
+| Flag                | Default | Description                                                           |
+| ------------------- | ------- | --------------------------------------------------------------------- |
+| `--version`         |         | Print loadam version and exit.                                        |
+| `--help`            |         | Print help for the command.                                           |
+| `--json`            | off     | Machine-readable output.                                              |
+| `--no-interactive`  | off     | Skip all prompts. Auto-detected in CI (`CI=1` or no TTY).             |
+
+## Env vars
+
+| Variable          | Effect                                                                    |
+| ----------------- | ------------------------------------------------------------------------- |
+| `LOADAM_TARGET`   | Default `--target` when the flag is omitted. Flag beats env beats none.   |
+| `LOADAM_NO_COLOR` | Disable ANSI colors in CLI output.                                        |
+| `CI`              | If set, enables `--no-interactive` behavior.                              |
+
+## Exit codes
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| 0    | Success.                                                             |
+| 1    | k6 reported failing thresholds / drift errors / contract failures.   |
+| 3    | Missing external tool (k6, python).                                  |
+| 64   | Usage error - bad flags or arguments.                                |
+| 65   | Data error - spec failed to parse or IR failed validation.           |
+| 73   | Cannot create output directory.                                      |
+| 74   | I/O error writing session archive.                                   |
+
+## <span id="auth-import">`loadam auth import <curl>`</span>
+
+Infer an [auth profile](/docs/guides/auth-profiles) from a curl command.
+
+```bash
+loadam auth import 'curl https://api.example.com/pets -H "Authorization: Bearer sk-…"'
+loadam auth import 'curl https://api.example.com/x -H "X-Api-Key: …"' --json
+```
+
+## `loadam completion <shell>`
+
+Print a completion script.
+
+```bash
+loadam completion bash > ~/.loadam-completion.bash
+loadam completion zsh  > "${fpath[1]}/_loadam"
+loadam completion fish > ~/.config/fish/completions/loadam.fish
+```
+
+## `loadam update`
+
+Checks the npm registry (3s timeout, no telemetry) and reports whether a newer version is available.
+
+```bash
+loadam update
+loadam update --json | jq .latest
+```
+
+## Related
+
+- [Quick start](/docs/quick-start) - the 60-second tour.
+- Every per-command page under **Commands** in the sidebar.

@@ -1,0 +1,73 @@
+---
+title: The IR
+description: loadam's intermediate representation - the shape every compiler consumes.
+---
+
+The **IR (Intermediate Representation)** is the single data structure every loadam compiler reads. Parse the spec once, emit as many rigs as you like. It's a Zod-validated JSON document you can inspect, diff, and pipe into your own tooling.
+
+## Why an IR at all
+
+Without one, loadam would have to re-implement OpenAPI parsing inside each compiler (k6, Schemathesis, MCP, drift). With one, every compiler sees the same normalised shape - path params, request bodies, response schemas, auth profiles, resource graph - and stays deterministic.
+
+It's also the **moat**. Every new compiler is a new file in a package that reads the IR; every new source format is a new adapter function that emits it.
+
+## Shape (v1)
+
+```jsonc
+{
+  "irVersion": "1",
+  "meta": {
+    "title": "Swagger Petstore",
+    "version": "1.0.0",
+    "description": "…"
+  },
+  "servers": [{ "url": "https://petstore.swagger.io/v1" }],
+  "auth": [
+    { "kind": "apiKey", "name": "api_key", "in": "header", "valueEnv": "API_KEY" }
+  ],
+  "operations": [
+    {
+      "id": "listPets",
+      "method": "GET",
+      "path": "/pets",
+      "resource": "Pet",
+      "params": { "path": [], "query": [{ "name": "limit", "schema": { "type": "integer" } }] },
+      "requestBody": null,
+      "responses": [{ "status": 200, "contentType": "application/json", "schema": { … } }]
+    }
+    // …
+  ],
+  "graph": {
+    "nodes": ["Pet", "Order", "User"],
+    "edges": [{ "from": "Order", "to": "Pet", "kind": "parent" }]
+  },
+  "digest": "sha256:…"
+}
+```
+
+## Access it
+
+```bash
+loadam init ./openapi.yaml
+cat loadam.ir.json | jq '.operations | length'
+```
+
+## Consume it programmatically
+
+```ts
+import { fromOpenApiFile } from "@loadam/core";
+
+const ir = await fromOpenApiFile("./openapi.yaml");
+console.log(ir.meta.title, ir.operations.length);
+```
+
+The schema is exported from `@loadam/core` as Zod types and validated on every load. If the input violates the schema you get a precise error path, not a surprise runtime crash downstream.
+
+## Versioning
+
+`IR_VERSION` is bumped whenever a breaking change lands. Every archived session pins the IR version it was produced with, and `loadam report` refuses to render a session whose IR version is newer than the CLI understands.
+
+## Related
+
+- [Resource graph](/docs/concepts/resource-graph) - the `graph` field, deep-dive.
+- [Session archive](/docs/concepts/session-archive) - how the IR travels with each run.

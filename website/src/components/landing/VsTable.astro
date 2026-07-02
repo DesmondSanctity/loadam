@@ -1,0 +1,176 @@
+---
+const rows = [
+  { k: "From OpenAPI", vals: [true, "you write it", true, true, "import"] },
+  { k: "Stateful data across ops", vals: [true, false, false, false, false] },
+  { k: "Resource-graph inference", vals: [true, false, false, false, false] },
+  { k: "Per-endpoint p95 sub-metrics", vals: [true, "you emit it", false, false, false] },
+  { k: "Single-file HTML report", vals: [true, false, false, false, false] },
+  { k: "Session archive (git-style)", vals: [true, false, false, false, false] },
+  { k: "MCP server", vals: [true, false, false, false, false] },
+  { k: "Drift probe", vals: [true, false, false, "some", false] },
+  { k: "Zero telemetry", vals: [true, true, true, true, false] },
+  { k: "One command", vals: [true, false, false, false, false] },
+];
+
+const cols = ["loadam", "k6 alone", "Schemathesis alone", "Prism", "Postman"];
+
+function cell(v: any): { txt: string; cls: string } {
+  if (v === true) return { txt: "✓", cls: "y" };
+  if (v === false) return { txt: "-", cls: "n" };
+  return { txt: v, cls: "m" };
+}
+---
+
+<section class="vs">
+  <div class="container">
+    <div class="vs__head">
+      <span class="tag">Vs. the alternatives</span>
+      <h2>Or, you could write this yourself.</h2>
+      <p>
+        Every column below is a tool a backend team already uses. Each one solves a slice. loadam
+        emits all the slices from the same source and stitches the results together.
+      </p>
+    </div>
+
+    <div class="vs__wrap">
+      <table class="vs__t">
+        <thead>
+          <tr>
+            <th></th>
+            {
+              cols.map((c, i) => (
+                <th class:list={[i === 0 && "vs__mine"]}>{c}</th>
+              ))
+            }
+          </tr>
+        </thead>
+        <tbody>
+          {
+            rows.map((r) => (
+              <tr>
+                <th scope="row">{r.k}</th>
+                {r.vals.map((v, i) => {
+                  const { txt, cls } = cell(v);
+                  return (
+                    <td class:list={[cls, i === 0 && "vs__mine"]}>{txt}</td>
+                  );
+                })}
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <p class="vs__caveat">
+      This is loadam-flavored - the alternative tools do many things loadam doesn't. The point is
+      that <b>nobody else emits all four rigs from one spec</b>.
+    </p>
+  </div>
+</section>
+
+<style>
+  .vs {
+    padding: 96px 0;
+    border-top: 1px solid var(--border);
+  }
+  .vs__head {
+    max-width: 720px;
+    margin-bottom: 32px;
+  }
+  .tag {
+    display: inline-block;
+    padding: 3px 10px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elev);
+    color: var(--fg-muted);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  h2 {
+    font-size: clamp(26px, 3.2vw, 36px);
+    letter-spacing: -0.02em;
+  }
+  .vs__head p {
+    margin-top: 10px;
+    color: var(--fg-muted);
+    max-width: 640px;
+  }
+  .vs__wrap {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow-x: auto;
+    background: var(--bg-elev);
+  }
+  .vs__t {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+    min-width: 640px;
+  }
+  .vs__t th,
+  .vs__t td {
+    text-align: center;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+  }
+  .vs__t th:last-child,
+  .vs__t td:last-child {
+    border-right: 0;
+  }
+  .vs__t thead th {
+    background: var(--bg-elev-2);
+    color: var(--fg-muted);
+    font-weight: 500;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+    text-align: center;
+  }
+  .vs__t tbody tr:last-child th,
+  .vs__t tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .vs__t tbody th {
+    text-align: left;
+    color: var(--fg);
+    font-weight: 500;
+    font-size: 13.5px;
+  }
+  .vs__t td.y {
+    color: #22c55e;
+    font-weight: 700;
+    font-size: 16px;
+  }
+  .vs__t td.n {
+    color: var(--fg-dim);
+  }
+  .vs__t td.m {
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-style: italic;
+  }
+  .vs__mine {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.08), rgba(239, 68, 68, 0.04));
+  }
+  .vs__t thead th.vs__mine {
+    color: var(--fg);
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.16), rgba(239, 68, 68, 0.08));
+    font-weight: 600;
+  }
+  .vs__caveat {
+    margin-top: 16px;
+    color: var(--fg-dim);
+    font-size: 13px;
+    max-width: 720px;
+  }
+  .vs__caveat b {
+    color: var(--fg);
+    font-weight: 600;
+  }
+</style>
