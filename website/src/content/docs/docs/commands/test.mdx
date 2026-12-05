@@ -33,6 +33,10 @@ loadam test ./openapi.yaml
 | `--config <path>`      | auto              | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it), or a [login](/docs/guides/gated-endpoints#declare-it-yourself). |
 | `--users <csv>`        | none              | One user per virtual user: a CSV whose header row names env vars. See [gated endpoints](/docs/guides/gated-endpoints#one-user-per-virtual-user). |
 | `--no-preflight`       | off               | Skip the credential check k6 runs before sending load.                                       |
+| `--cert <pem>`         | none              | Client certificate for APIs that require mutual TLS. See [client certificates](/docs/guides/gated-endpoints#client-certificates). |
+| `--key <pem>`          | none              | Private key for `--cert`.                                                                    |
+| `--key-pass-env <var>` | none              | Env var holding the passphrase of an encrypted `--key`.                                      |
+| `--insecure`           | off               | Don't verify the API's TLS certificate. For self-signed test servers only.                   |
 | `--json`               | off               | Print a single JSON summary to stdout. Implies no prompts. k6's own output goes to stderr.   |
 
 The `BASE_URL` environment variable still overrides the baked-in URL when k6 runs.

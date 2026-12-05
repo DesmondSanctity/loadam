@@ -58,7 +58,7 @@ describe("compileContract — petstore", () => {
     expect(t).toContain("@schema.parametrize()");
     expect(t).toContain("max_examples=50");
     expect(t).toContain("derandomize=True");
-    expect(t).toContain("case.call_and_validate()");
+    expect(t).toContain("case.call_and_validate(**TLS)");
   });
 
   it("adds links from the resource graph and a stateful test", async () => {

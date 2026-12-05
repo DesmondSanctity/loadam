@@ -8,10 +8,12 @@
 // loadam sends: was the ID in the path real, did the body reference a real
 // parent, did the request succeed. That is what the benchmark scores.
 //
-// No dependencies: node:http + node:crypto only.
+// No dependencies: node:http(s) + node:crypto only (and the openssl CLI for the mTLS target).
 
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { benchCerts } from "./tls.mjs";
 
 // ─── definition helpers ────────────────────────────────────────────────────
 
@@ -299,17 +301,27 @@ export function buildSpec(t) {
     paths["/auth/logout"] = {
       post: { operationId: "logout", responses: { 204: { description: "Logged out" } } },
     };
+  } else if (t.auth?.scheme === "mtls") {
+    // OpenAPI 3.1 only: the spec below says 3.1.0 for this target.
+    securitySchemes.clientCert = { type: "mutualTLS" };
   } else if (t.auth?.scheme === "apiKey") {
     securitySchemes.apiKeyAuth = { type: "apiKey", in: t.auth.in, name: t.auth.name };
   } else if (t.auth?.scheme === "oauth2") {
+    // Relative, as many specs write it: resolved against the server URL.
+    const flow = t.auth.flow ?? "clientCredentials";
     securitySchemes.oauth = {
       type: "oauth2",
-      // Relative, as many specs write it: resolved against the server URL.
-      flows: { clientCredentials: { tokenUrl: "/oauth/token", scopes: {} } },
+      flows: {
+        [flow]: {
+          ...(flow === "authorizationCode" ? { authorizationUrl: "/oauth/authorize" } : {}),
+          tokenUrl: "/oauth/token",
+          scopes: {},
+        },
+      },
     };
   }
   const spec = {
-    openapi: "3.0.3",
+    openapi: t.auth?.scheme === "mtls" ? "3.1.0" : "3.0.3",
     info: { title: t.title, version: "1.0.0" },
     servers: [{ url: "http://localhost:4010" }],
     ...(t.auth && Object.keys(securitySchemes).length
@@ -432,6 +444,8 @@ export async function startServer(t, { minSeed = 0 } = {}) {
   };
 
   const tokens = new Map(); // token → { user, exp (ms, 0 = never) }
+  // Refresh token → user. Fresh per server start, so every bench stage starts from the configured ones.
+  const refreshTokens = new Map((t.auth?.refreshTokens ?? []).map((r) => [r.token, r.user]));
   const live = (token) => {
     const rec = token && tokens.get(token);
     return !!rec && (!rec.exp || rec.exp > Date.now()) ? rec : null;
@@ -467,7 +481,9 @@ export async function startServer(t, { minSeed = 0 } = {}) {
     }
     if (a.scheme === "oauth2") {
       const m = (req.headers.authorization ?? "").match(/^Bearer (.+)$/i);
-      return !!live(m?.[1]);
+      const s = live(m?.[1]);
+      if (s && a.flow && a.flow !== "clientCredentials") entry.user = s.user;
+      return !!s;
     }
     return true;
   };
@@ -503,7 +519,7 @@ export async function startServer(t, { minSeed = 0 } = {}) {
     return errors;
   };
 
-  const server = createServer((req, resp) => {
+  const handler = (req, resp) => {
     let raw = "";
     req.on("data", (c) => {
       raw += c;
@@ -548,25 +564,56 @@ export async function startServer(t, { minSeed = 0 } = {}) {
         );
       };
 
-      // OAuth2 client-credentials token endpoint (not part of the spec's paths).
+      // OAuth2 token endpoint (not part of the spec's paths). Grants: client_credentials,
+      // password (t.auth.users), refresh_token (t.auth.refreshTokens, rotated when t.auth.rotate).
       if (t.auth?.scheme === "oauth2" && req.method === "POST" && url.pathname === "/oauth/token") {
         entry.op = "__token";
         const form = new URLSearchParams(raw);
         const basic = (req.headers.authorization ?? "").match(/^Basic (.+)$/i);
-        const [bid, bsecret] = basic ? Buffer.from(basic[1], "base64").toString().split(":") : [];
+        const [bid, bsecret] = basic
+          ? Buffer.from(basic[1], "base64").toString().split(":").map(decodeURIComponent)
+          : [];
         const id = form.get("client_id") ?? bid;
         const secret = form.get("client_secret") ?? bsecret;
-        if (
-          form.get("grant_type") !== "client_credentials" ||
-          id !== t.auth.clientId ||
-          secret !== t.auth.clientSecret
-        ) {
+        const a = t.auth;
+        const grant = form.get("grant_type");
+        const want = {
+          clientCredentials: "client_credentials",
+          password: "password",
+          authorizationCode: "refresh_token",
+        }[a.flow ?? "clientCredentials"];
+        if (grant !== want) return send(400, { error: "unsupported_grant_type" });
+        // A public client (no clientSecret configured) only has to name itself.
+        if (id !== a.clientId || (a.clientSecret !== undefined && secret !== a.clientSecret))
           return send(401, { error: "invalid_client" });
+        let user = id;
+        let refresh;
+        if (grant === "password") {
+          const u = a.users.find(
+            (x) => x.username === form.get("username") && x.password === form.get("password"),
+          );
+          if (!u) return send(400, { error: "invalid_grant" });
+          user = u.username;
+        } else if (grant === "refresh_token") {
+          const old = form.get("refresh_token");
+          user = refreshTokens.get(old);
+          if (!user) return send(400, { error: "invalid_grant" });
+          if (a.rotate) {
+            refreshTokens.delete(old);
+            refresh = `rt-${randomUUID()}`;
+            refreshTokens.set(refresh, user);
+          }
         }
-        const ttl = t.auth.ttl ?? 3600;
+        entry.user = grant === "client_credentials" ? undefined : user;
+        const ttl = a.ttl ?? 3600;
         const token = `tok-${randomUUID()}`;
-        tokens.set(token, { user: id, exp: Date.now() + ttl * 1000 });
-        return send(200, { access_token: token, token_type: "Bearer", expires_in: ttl });
+        tokens.set(token, { user, exp: Date.now() + ttl * 1000 });
+        return send(200, {
+          access_token: token,
+          token_type: "Bearer",
+          expires_in: ttl,
+          ...(refresh ? { refresh_token: refresh } : {}),
+        });
       }
 
       // Login endpoint: users from t.auth.users ([{ email, password }]).
@@ -732,12 +779,26 @@ export async function startServer(t, { minSeed = 0 } = {}) {
       }
       return send(201, wrapItem(rec));
     });
-  });
+  };
 
+  // mTLS target: https, and the handshake fails without a client certificate the CA signed.
+  const tls = t.auth?.scheme === "mtls" ? benchCerts() : null;
+  const server = tls
+    ? createHttpsServer(
+        {
+          cert: tls.read(tls.serverCert),
+          key: tls.read(tls.serverKey),
+          ca: tls.read(tls.ca),
+          requestCert: true,
+          rejectUnauthorized: true,
+        },
+        handler,
+      )
+    : createServer(handler);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address();
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `${tls ? "https" : "http"}://127.0.0.1:${port}`,
     log,
     close: () => new Promise((r) => server.close(r)),
   };

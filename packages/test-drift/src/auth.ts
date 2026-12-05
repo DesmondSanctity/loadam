@@ -80,35 +80,11 @@ export async function resolveAuth(
           out.headers.Authorization = `Basic ${Buffer.from(`${u}:${pw}`).toString("base64")}`;
         break;
       }
-      case "oauth2_cc": {
-        const id = need(p.clientIdEnv);
-        const secret = need(p.clientSecretEnv);
-        if (!id || !secret) break;
-        const url = resolveTokenUrl(p.tokenUrl, baseUrl);
-        const body = new URLSearchParams({
-          grant_type: "client_credentials",
-          client_id: id,
-          client_secret: secret,
-        });
-        if (p.scopes?.length) body.set("scope", p.scopes.join(" "));
-        try {
-          const resp = await fetchImpl(url, {
-            method: "POST",
-            headers: {
-              "content-type": "application/x-www-form-urlencoded",
-              accept: "application/json",
-            },
-            body,
-          });
-          const json = (await resp.json().catch(() => ({}))) as { access_token?: string };
-          if (resp.ok && json.access_token)
-            out.headers.Authorization = `Bearer ${json.access_token}`;
-          else out.notes.push(`OAuth2 token request to ${url} failed (${resp.status}).`);
-        } catch (err) {
-          out.notes.push(
-            `OAuth2 token request to ${url} failed: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
+      case "oauth2_cc":
+      case "oauth2_password":
+      case "oauth2_refresh": {
+        const token = await oauthToken(p, env, baseUrl, fetchImpl, out, need);
+        if (token) out.headers.Authorization = `Bearer ${token}`;
         break;
       }
       default:
@@ -116,6 +92,73 @@ export async function resolveAuth(
     }
   }
   return out;
+}
+
+type OAuth = Extract<AuthProfile, { kind: "oauth2_cc" | "oauth2_password" | "oauth2_refresh" }>;
+
+/** One token request for any of the three OAuth2 grants loadam supports. */
+async function oauthToken(
+  p: OAuth,
+  env: Record<string, string | undefined>,
+  baseUrl: string,
+  fetchImpl: typeof fetch,
+  out: ResolvedAuth,
+  need: (name: string) => string | undefined,
+): Promise<string | undefined> {
+  const form = new URLSearchParams();
+  let clientId: string | undefined;
+  let clientSecret: string | undefined;
+  if (p.kind === "oauth2_cc") {
+    clientId = need(p.clientIdEnv);
+    clientSecret = need(p.clientSecretEnv);
+    if (!clientId || !clientSecret) return undefined;
+    form.set("grant_type", "client_credentials");
+  } else if (p.kind === "oauth2_password") {
+    const user = need(p.usernameEnv);
+    const pass = need(p.passwordEnv);
+    if (!user || !pass) return undefined;
+    form.set("grant_type", "password");
+    form.set("username", user);
+    form.set("password", pass);
+    clientId = p.clientIdEnv ? env[p.clientIdEnv] : undefined;
+    clientSecret = p.clientSecretEnv ? env[p.clientSecretEnv] : undefined;
+  } else {
+    const refresh = need(p.refreshTokenEnv);
+    clientId = need(p.clientIdEnv);
+    if (!refresh || !clientId) return undefined;
+    form.set("grant_type", "refresh_token");
+    form.set("refresh_token", refresh);
+    clientSecret = p.clientSecretEnv ? env[p.clientSecretEnv] : undefined;
+  }
+  if (p.scopes?.length) form.set("scope", p.scopes.join(" "));
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+  };
+  if (clientId && p.clientAuth === "basic") {
+    const pair = `${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret ?? "")}`;
+    headers.authorization = `Basic ${Buffer.from(pair).toString("base64")}`;
+  } else if (clientId) {
+    form.set("client_id", clientId);
+    if (clientSecret) form.set("client_secret", clientSecret);
+  }
+  const url = resolveTokenUrl(p.tokenUrl, baseUrl);
+  try {
+    const resp = await fetchImpl(url, { method: "POST", headers, body: form });
+    const json = (await resp.json().catch(() => ({}))) as {
+      access_token?: string;
+      error?: string;
+    };
+    if (resp.ok && json.access_token) return json.access_token;
+    out.notes.push(
+      `OAuth2 ${form.get("grant_type")} token request to ${url} failed (${resp.status}${json.error ? `, ${json.error}` : ""}).`,
+    );
+  } catch (err) {
+    out.notes.push(
+      `OAuth2 token request to ${url} failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  return undefined;
 }
 
 type Login = Extract<AuthProfile, { kind: "login" }>;

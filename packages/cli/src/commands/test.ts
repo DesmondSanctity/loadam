@@ -19,6 +19,13 @@ import {
 import { digestK6Summary, envForRun, findK6Binary, runK6 } from "../util/k6.js";
 import { makeOutput } from "../util/output.js";
 import { resolveTarget } from "../util/target.js";
+import {
+  type ClientCert,
+  TLS_FLAG_HELP,
+  clientCertEnv,
+  missingCertWarning,
+  resolveClientCert,
+} from "../util/tls.js";
 
 const VALID_MODES: RunMode[] = ["smoke", "load", "both", "skip"];
 
@@ -35,6 +42,10 @@ interface TestOptions {
   users?: string;
   /** `--no-preflight` sets this to false. */
   preflight?: boolean;
+  cert?: string;
+  key?: string;
+  keyPassEnv?: string;
+  insecure?: boolean;
 }
 
 /** k6's exit code when a script calls exec.test.abort() — our auth preflight does. */
@@ -67,6 +78,10 @@ export function registerTestCommand(program: Command): void {
       "one user per VU: a CSV whose header row names env vars (e.g. API_USER,API_PASS)",
     )
     .option("--no-preflight", "skip the auth check k6 runs before sending load")
+    .option("--cert <pem>", TLS_FLAG_HELP.cert)
+    .option("--key <pem>", TLS_FLAG_HELP.key)
+    .option("--key-pass-env <var>", TLS_FLAG_HELP.keyPassEnv)
+    .option("--insecure", "don't verify the API's TLS certificate (self-signed test servers)")
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runTest));
 }
@@ -81,8 +96,13 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
   inferResourceGraph(ir);
   const loaded = await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
+  const clientCert = await resolveClientCert(opts, loaded);
   out.success(`Parsed ${ir.operations.length} operation${ir.operations.length === 1 ? "" : "s"}`);
   reportLogin(ir, out);
+  if (clientCert) out.info(`  Client certificate: ${clientCert.cert}`);
+  const certWarning = missingCertWarning(ir, clientCert);
+  if (certWarning) out.warn(certWarning);
+  if (opts.insecure) out.warn("--insecure: the API's TLS certificate won't be verified.");
 
   const fixtureSize = Number.parseInt(opts.fixtureSize ?? "10", 10);
   const seed = Number.parseInt(opts.seed ?? "1", 10);
@@ -183,6 +203,9 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
       seed,
       noInteractive: noInteractiveFlag,
       json: !!opts.json,
+      // Only whether a certificate was used: paths stay out of the archive.
+      tls: !!clientCert,
+      insecure: !!opts.insecure,
     },
     slug: `${mode}-${ir.meta.title ?? "run"}`,
   });
@@ -196,6 +219,8 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
       session,
       interactive,
       preflight: opts.preflight !== false,
+      clientCert,
+      insecure: !!opts.insecure,
     });
   } else if (!interactive && !out.json) {
     out.step("");
@@ -353,12 +378,14 @@ interface MaybeRunInput {
   session: ActiveSession;
   interactive: boolean;
   preflight: boolean;
+  clientCert?: ClientCert;
+  insecure: boolean;
 }
 
 async function maybeRunWithSession(
   input: MaybeRunInput,
 ): Promise<{ mode: RunMode; smokeExit?: number; loadExit?: number } | null> {
-  const { mode, cwd, out, session, interactive, preflight } = input;
+  const { mode, cwd, out, session, interactive, preflight, clientCert, insecure } = input;
   if (mode === "skip") return { mode };
 
   const bin = await findK6Binary();
@@ -383,6 +410,8 @@ async function maybeRunWithSession(
   // <rig>/.env. k6 doesn't read .env itself, so hand them over explicitly.
   const env = envForRun(await readEnvFile(join(cwd, ".env")));
   if (!preflight) env.LOADAM_PREFLIGHT = "0";
+  Object.assign(env, clientCertEnv(clientCert, { ...process.env, ...env }));
+  const args = insecure ? ["--insecure-skip-tls-verify"] : [];
   const stdout = out.json ? ("stderr" as const) : ("inherit" as const);
   warnExpiringTokens({ ...process.env, ...env }, mode, out);
 
@@ -392,7 +421,7 @@ async function maybeRunWithSession(
     if (!out.json) {
       out.step("");
       out.info(
-        "The auth check failed before any load was sent (see the k6 message above). Fix the credentials, or pass --no-preflight to skip the check.",
+        "The auth check failed before any load was sent (see the k6 message above). Fix the credentials or client certificate, or pass --no-preflight to skip the check.",
       );
     }
     await session.finalize({
@@ -409,7 +438,7 @@ async function maybeRunWithSession(
       out.step("Running k6 smoke test...");
     }
     const summaryPath = join(session.dir, "k6-smoke-summary.json");
-    result.smokeExit = await runK6({ cwd, script: "smoke.js", summaryPath, env, stdout });
+    result.smokeExit = await runK6({ cwd, script: "smoke.js", summaryPath, env, stdout, args });
     if (await aborted(result.smokeExit)) return result;
     if (await fileExists(summaryPath)) session.registerArtefact("k6-smoke-summary.json");
     const digest = await digestK6Summary(summaryPath);
@@ -441,7 +470,7 @@ async function maybeRunWithSession(
       out.step("Running k6 load test...");
     }
     const summaryPath = join(session.dir, "k6-load-summary.json");
-    result.loadExit = await runK6({ cwd, script: "load.js", summaryPath, env, stdout });
+    result.loadExit = await runK6({ cwd, script: "load.js", summaryPath, env, stdout, args });
     if (await aborted(result.loadExit)) return result;
     if (await fileExists(summaryPath)) session.registerArtefact("k6-load-summary.json");
     const digest = await digestK6Summary(summaryPath);

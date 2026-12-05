@@ -8,6 +8,8 @@ export {
   type AuthConfig,
   type LoadamConfig,
   type LoginConfig,
+  type OAuth2Config,
+  type TlsConfig,
 } from "./config.js";
 export {
   detectLogin,

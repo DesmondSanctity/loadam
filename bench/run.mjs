@@ -15,6 +15,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSpec, normalize, operations, startServer } from "./lib/api.mjs";
+import { benchCerts } from "./lib/tls.mjs";
 import { targets } from "./targets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -62,6 +63,24 @@ async function which(bin) {
   return r.code === 0;
 }
 
+/**
+ * The mTLS target's client certificate: CLI flags for loadam, env and flags
+ * for running the rig's k6 scripts by hand, and the bench CA for Node.
+ */
+function tlsOf(t) {
+  if (t.auth?.scheme !== "mtls")
+    return { cli: [], noCertCli: [], k6Env: {}, k6Args: [], nodeEnv: {} };
+  const c = benchCerts();
+  return {
+    // --insecure: k6 can't be told to trust the bench CA.
+    cli: ["--cert", c.clientCert, "--key", c.clientKey, "--insecure"],
+    noCertCli: ["--insecure"],
+    k6Env: { LOADAM_TLS_CERT: c.clientCert, LOADAM_TLS_KEY: c.clientKey },
+    k6Args: ["--insecure-skip-tls-verify"],
+    nodeEnv: { NODE_EXTRA_CA_CERTS: c.ca },
+  };
+}
+
 const pct = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
 
 // ─── smoke ────────────────────────────────────────────────────────────────
@@ -89,13 +108,14 @@ async function scoreSmoke(t, specPath, work) {
         "-o",
         join(work, "loadam-out/k6"),
         ...usersArgs,
+        ...tlsOf(t).cli,
       ],
       { cwd: work },
     );
     if (gen.code !== 0) return { error: `loadam test failed: ${gen.stderr.slice(0, 500)}` };
-    const k6 = await run("k6", ["run", "--quiet", "--no-summary", "smoke.js"], {
+    const k6 = await run("k6", ["run", "--quiet", "--no-summary", ...tlsOf(t).k6Args, "smoke.js"], {
       cwd: join(work, "loadam-out/k6"),
-      env: { BASE_URL: server.url, ...(t.env ?? {}) },
+      env: { BASE_URL: server.url, ...(t.env ?? {}), ...tlsOf(t).k6Env },
     });
     await writeFile(join(work, "k6.log"), `${k6.stdout}\n${k6.stderr}`);
     if (k6.code !== 0 && server.log.length === 0) {
@@ -153,10 +173,17 @@ async function scoreLoad(t, work) {
   try {
     const k6 = await run(
       "k6",
-      ["run", "--quiet", "--no-summary", ...LOAD_STAGES.flatMap((s) => ["--stage", s]), "load.js"],
+      [
+        "run",
+        "--quiet",
+        "--no-summary",
+        ...tlsOf(t).k6Args,
+        ...LOAD_STAGES.flatMap((s) => ["--stage", s]),
+        "load.js",
+      ],
       {
         cwd: join(work, "loadam-out/k6"),
-        env: { BASE_URL: server.url, ...(t.env ?? {}) },
+        env: { BASE_URL: server.url, ...(t.env ?? {}), ...tlsOf(t).k6Env },
         timeoutMs: 120_000,
       },
     );
@@ -198,8 +225,10 @@ async function scoreBadCreds(t, specPath, work) {
         "--json",
         "-o",
         join(work, "bad/k6"),
+        // The mTLS target's wrong credentials: no client certificate at all.
+        ...tlsOf(t).noCertCli,
       ],
-      { cwd: join(work), env: { ...(t.env ?? {}), ...t.badEnv } },
+      { cwd: join(work), env: { ...(t.env ?? {}), ...(t.badEnv ?? {}) } },
     );
     const ops = server.log.filter((e) => e.op && !e.op.startsWith("__"));
     // The preflight probe (one GET) may reach an op; the flow must not.
@@ -226,8 +255,18 @@ async function scoreDrift(t, specPath, work) {
   try {
     const r = await run(
       process.execPath,
-      [CLI, "diff", specPath, "--target", server.url, "--json", "--fail-on", "never"],
-      { cwd: work, env: t.env ?? {} },
+      [
+        CLI,
+        "diff",
+        specPath,
+        "--target",
+        server.url,
+        "--json",
+        "--fail-on",
+        "never",
+        ...tlsOf(t).cli.filter((a) => a !== "--insecure"),
+      ],
+      { cwd: work, env: { ...(t.env ?? {}), ...tlsOf(t).nodeEnv } },
     );
     const data = await findFindings(work);
     if (!data)
@@ -420,7 +459,8 @@ async function main() {
     const r = { target: t.name, tests: t.tests };
     if (t.smoke && hasK6) r.smoke = await scoreSmoke(t, specPath, work);
     if (t.load && hasK6 && r.smoke && !r.smoke.error) r.load = await scoreLoad(t, work);
-    if (t.badEnv && hasK6) r.badCreds = await scoreBadCreds(t, specPath, work);
+    if ((t.badEnv || t.auth?.scheme === "mtls") && hasK6)
+      r.badCreds = await scoreBadCreds(t, specPath, work);
     r.drift = await scoreDrift(t, specPath, work);
     results.push(r);
   }

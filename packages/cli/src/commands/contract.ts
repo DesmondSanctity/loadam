@@ -6,10 +6,16 @@ import { compileContract } from "@loadam/test-contract";
 import type { Command } from "commander";
 import { createSession } from "../session/index.js";
 import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
-import { withFriendlyErrors } from "../util/errors.js";
+import { UsageError, withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 import { checkPython, readJunit, runPytest } from "../util/pytest.js";
 import { resolveTarget } from "../util/target.js";
+import {
+  TLS_FLAG_HELP,
+  clientCertEnv,
+  missingCertWarning,
+  resolveClientCert,
+} from "../util/tls.js";
 
 interface ContractOptions {
   config?: string;
@@ -19,6 +25,9 @@ interface ContractOptions {
   json?: boolean;
   run?: boolean;
   python?: string;
+  cert?: string;
+  key?: string;
+  keyPassEnv?: string;
 }
 
 export function registerContractCommand(program: Command): void {
@@ -36,6 +45,8 @@ export function registerContractCommand(program: Command): void {
     .option("--run", "run the suite with pytest after generating and save the results", false)
     .option("--python <path>", "Python to run the suite with (default: $LOADAM_PYTHON or python3)")
     .option("--config <path>", CONFIG_OPTION_HELP)
+    .option("--cert <pem>", TLS_FLAG_HELP.cert)
+    .option("--key <pem>", `${TLS_FLAG_HELP.key} (unencrypted)`)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runContract));
 }
@@ -47,8 +58,15 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
 
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
-  await applyUserConfig(ir, specPath, opts.config);
+  const loaded = await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
+  const clientCert = await resolveClientCert(opts, loaded);
+  if (clientCert?.keyPassEnv)
+    throw new UsageError(
+      "contract: Python's requests can't open an encrypted key. Decrypt it first (openssl pkey -in key.pem -out plain.pem) and pass that with --key.",
+    );
+  const certWarning = missingCertWarning(ir, clientCert);
+  if (certWarning) out.warn(certWarning);
 
   const specSource = await readFile(specPath, "utf8");
   const examples = Number.parseInt(opts.examples ?? "25", 10);
@@ -111,7 +129,10 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
         python: py.python,
         cwd: outDir,
         junitPath,
-        env: target ? { BASE_URL: target } : undefined,
+        env: {
+          ...(target ? { BASE_URL: target } : {}),
+          ...clientCertEnv(clientCert, process.env),
+        },
         stdout: out.json ? "stderr" : "inherit",
       });
       const results = await readJunit(junitPath);

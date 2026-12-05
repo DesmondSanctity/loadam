@@ -70,7 +70,57 @@ A load run lasts longer than many tokens. The rig works out when each token expi
 
 If the API still answers `401`, the rig fetches a new token and retries that request once. The number of renewals shows in the k6 output as `loadam_auth_refreshes` and in the HTML report as **token renewals**. Requests still rejected after the retry are counted in `loadam_auth_rejected`.
 
-loadam doesn't call refresh-token endpoints: when a token runs out, the VU simply logs in again with the same username and password. This works for logins and OAuth2 client credentials. A fixed `API_TOKEN` can't be renewed, so `loadam test` warns before the run when it's a JWT that will expire before the run ends.
+For a login operation or OAuth2 client credentials, a VU whose token runs out simply logs in again with the same credentials. For OAuth2 with a user, see the next section. A fixed `API_TOKEN` can't be renewed, so `loadam test` warns before the run when it's a JWT that will expire before the run ends.
+
+## OAuth2 with a user
+
+A load test can't click through a browser login, so loadam uses the OAuth2 grants that run on their own. When a scheme lists several flows, loadam picks the first one it can run:
+
+1. **Client credentials** (`clientCredentials`): the client ID and secret. No user involved.
+2. **Password** (`password`): `<SCHEME>_USERNAME` and `<SCHEME>_PASSWORD` are swapped for a token at the `tokenUrl`. `<SCHEME>_CLIENT_ID` and `<SCHEME>_CLIENT_SECRET` are sent too when you set them.
+3. **Refresh token** (`authorizationCode`): for APIs where people sign in through a browser, including PKCE and device-flow logins. Sign in once yourself, take the refresh token your app received, and put it in `<SCHEME>_REFRESH_TOKEN`, with the app's client ID in `<SCHEME>_CLIENT_ID`. Each VU swaps the refresh token for access tokens at the `refreshUrl` (or `tokenUrl`).
+
+An `implicit`-only scheme gets no profile, because it has no token endpoint to call.
+
+Many providers **rotate refresh tokens**: each use returns a new refresh token and retires the old one. Each VU keeps the newest token it was given, so a VU's token stays valid. When VUs share one refresh token, though, the first VU to use it retires it for the rest. Give each VU its own with a users file whose column is the refresh token env var (see [One user per virtual user](#one-user-per-virtual-user)). A rejected refresh token prints a warning saying so.
+
+To use a different grant than the one loadam picks, or to set up an `openIdConnect` scheme (its spec entry has no token URL), add `auth.oauth2` to `loadam.config.json`:
+
+```json
+{
+  "auth": {
+    "oauth2": {
+      "scheme": "oauth",
+      "grant": "refresh_token",
+      "tokenUrl": "https://login.example.com/oauth/token",
+      "scopes": ["notes:read"],
+      "clientAuth": "basic"
+    }
+  }
+}
+```
+
+`grant` is `client_credentials`, `password` or `refresh_token`. `tokenUrl` and `scopes` default to the spec's. `clientAuth: "basic"` sends the client ID and secret in an `Authorization: Basic` header instead of the form body, for servers that require it. `scheme` can be left out when the spec has only one OAuth2 scheme.
+
+## Client certificates
+
+Some APIs need a client certificate (mutual TLS). Pass it with `--cert` and `--key`, as PEM files:
+
+```bash
+loadam test ./openapi.yaml --cert ./client.pem --key ./client.key --mode load
+```
+
+k6 sends the certificate on every connection, so it works alongside any other scheme. If the key is encrypted, put its passphrase in an env var and name it with `--key-pass-env`. You can also set the files in `loadam.config.json`, with paths relative to that file:
+
+```json
+{ "tls": { "cert": "./client.pem", "key": "./client.key", "keyPassEnv": "TLS_KEY_PASS" } }
+```
+
+The files stay where they are. They aren't copied into the rig or the session archive, which only records that a certificate was used. When you run k6 yourself, set `LOADAM_TLS_CERT` and `LOADAM_TLS_KEY` (absolute paths) and, for an encrypted key, `LOADAM_TLS_KEY_PASS`.
+
+loadam checks that both files hold PEM data before anything runs, and exits with code 2 if not. A spec that declares a `mutualTLS` scheme (OpenAPI 3.1) gets a warning when no certificate is given.
+
+If the API's own certificate is self-signed, k6 can't be told to trust it, so pass `--insecure` to skip verifying it. Only use that against test servers. `loadam diff` and `loadam contract` take `--cert` and `--key` too. They trust extra CAs through `NODE_EXTRA_CA_CERTS` and `REQUESTS_CA_BUNDLE`, respectively. The contract suite can't open an encrypted key, so decrypt it first.
 
 ## One user per virtual user
 
@@ -93,22 +143,24 @@ The file is copied into the rig as `users.csv`, which is git-ignored and never c
 
 ## Wrong credentials stop the run
 
-Before any load is sent, k6's `setup()` checks the credentials. Every login has to succeed, and the simplest authenticated `GET` (a list endpoint with no required parameters) must not return `401`. If either check fails, the test stops with a message naming the env vars to check, and `loadam test` exits with code **2**, so CI can tell bad credentials from a failed test:
+Before any load is sent, k6's `setup()` checks the credentials. Every login and OAuth2 token request has to succeed, and the simplest authenticated `GET` (a list endpoint with no required parameters) must not return `401`. If either check fails, the test stops with a message naming the env vars to check, and `loadam test` exits with code **2**, so CI can tell bad credentials from a failed test:
 
 ```text
 level=error msg="test aborted: loadam: auth check failed: login via POST /auth/login failed. Check API_PASS, API_USER."
 ℹ The auth check failed before any load was sent (see the k6 message above). Fix the credentials, or pass --no-preflight to skip the check.
 ```
 
+A failed TLS handshake stops the run the same way, with a hint: a missing or rejected client certificate, or a self-signed server certificate that needs `--insecure`.
+
 A `403` only prints a warning, because the credentials may be valid but lack access to that endpoint. Skip the check with `--no-preflight`, or with `LOADAM_PREFLIGHT=0` when you run k6 yourself.
 
 ## Contract tests and drift checks
 
-`loadam contract` and `loadam diff` use the same login. The contract suite logs in again when the token expires, so long suites keep working. The generated MCP server doesn't log in for you: set the scheme's token env var instead.
+`loadam contract` and `loadam diff` use the same login, OAuth2 grants and client certificate. The contract suite fetches a new token when the old one expires, so long suites keep working. The generated MCP server doesn't log in or fetch tokens for you: set the scheme's token env var instead.
 
 ## How it's measured
 
-The [accuracy benchmark](/docs/concepts/accuracy) includes APIs with 8-second JWTs, expiring session cookies, OAuth2 tokens and ten separate user accounts. Each one runs a 20-second load test, which has to finish with no `401`s, no credentials sent to public routes, and each VU logged in as its own user. A run with the wrong password has to stop with exit code 2 before sending any load.
+The [accuracy benchmark](/docs/concepts/accuracy) includes APIs with 8-second JWTs, expiring session cookies, OAuth2 tokens (client credentials, the password grant, and rotating refresh tokens for ten users), ten separate user accounts, and an HTTPS API that requires a client certificate. Each one runs a 20-second load test, which has to finish with no `401`s, no credentials sent to public routes, and each VU logged in as its own user. A run with the wrong password, a revoked refresh token or no client certificate has to stop with exit code 2 before sending any load.
 
 ## Related
 

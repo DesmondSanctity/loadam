@@ -71,6 +71,23 @@ function apply(
         `OAuth2 client-credentials profile "${p.id}" — set ${p.clientIdEnv}/${p.clientSecretEnv}; V1 emits stubs only.`,
       );
       return;
+    case "oauth2_password":
+      envVars.add(p.usernameEnv);
+      envVars.add(p.passwordEnv);
+      notes.push(
+        `OAuth2 password grant "${p.id}": the MCP server doesn't fetch tokens. Set the scheme's token by hand.`,
+      );
+      return;
+    case "oauth2_refresh":
+      envVars.add(p.refreshTokenEnv);
+      envVars.add(p.clientIdEnv);
+      notes.push(
+        `OAuth2 refresh token "${p.id}": the MCP server doesn't fetch tokens. Set the scheme's token by hand.`,
+      );
+      return;
+    case "mtls":
+      notes.push(`Mutual TLS "${p.id}": the MCP server doesn't send a client certificate.`);
+      return;
     case "custom":
       notes.push(`Custom auth signer "${p.signerRef}" — wire manually.`);
       return;

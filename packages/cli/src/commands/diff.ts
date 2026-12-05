@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fromOpenApiFile, parseIR } from "@loadam/core";
 import { inferResourceGraph } from "@loadam/graph";
 import {
+  certFetch,
   compareProbes,
   countBySeverity,
   probeOperations,
@@ -15,8 +16,12 @@ import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 import { resolveTarget } from "../util/target.js";
+import { TLS_FLAG_HELP, missingCertWarning, resolveClientCert } from "../util/tls.js";
 
 interface DiffOptions {
+  cert?: string;
+  key?: string;
+  keyPassEnv?: string;
   config?: string;
   target?: string;
   output?: string;
@@ -44,6 +49,9 @@ export function registerDiffCommand(program: Command): void {
     )
     .option("--fail-on <severity>", "exit non-zero when findings of this severity exist", "error")
     .option("--config <path>", CONFIG_OPTION_HELP)
+    .option("--cert <pem>", TLS_FLAG_HELP.cert)
+    .option("--key <pem>", TLS_FLAG_HELP.key)
+    .option("--key-pass-env <var>", TLS_FLAG_HELP.keyPassEnv)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runDiff));
 }
@@ -59,8 +67,18 @@ export async function runDiff(spec: string, opts: DiffOptions): Promise<void> {
   const specSource = await readFile(specPath, "utf8");
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
-  await applyUserConfig(ir, specPath, opts.config);
+  const loaded = await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
+  const clientCert = await resolveClientCert(opts, loaded);
+  const certWarning = missingCertWarning(ir, clientCert);
+  if (certWarning) out.warn(certWarning);
+  const fetchImpl = clientCert
+    ? certFetch({
+        cert: clientCert.cert,
+        key: clientCert.key,
+        passphrase: clientCert.keyPassEnv ? process.env[clientCert.keyPassEnv] : undefined,
+      })
+    : fetch;
 
   const headers = parseKvPairs(opts.header ?? [], ":");
   const pathParams = parseKvPairs(opts.pathParam ?? [], "=");
@@ -68,7 +86,7 @@ export async function runDiff(spec: string, opts: DiffOptions): Promise<void> {
 
   // Credentials from the spec's security schemes + env vars (same names the
   // k6 and contract rigs use); explicit -H headers win.
-  const auth = await resolveAuth(ir, process.env, target);
+  const auth = await resolveAuth(ir, process.env, target, fetchImpl);
   for (const note of auth.notes) out.info(note);
   if (auth.missing.length > 0) {
     out.info(
@@ -84,6 +102,7 @@ export async function runDiff(spec: string, opts: DiffOptions): Promise<void> {
     pathParams,
     timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 5000,
     safeOnly: !opts.mutating,
+    fetch: fetchImpl,
   });
 
   const findings = compareProbes({ ir, probes });

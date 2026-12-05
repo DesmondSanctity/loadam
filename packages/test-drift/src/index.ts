@@ -12,3 +12,4 @@ export {
   type RenderReportOptions,
 } from "./report.js";
 export { resolveAuth, resolveTokenUrl, apiKeyEnv, type ResolvedAuth } from "./auth.js";
+export { certFetch, type ClientCertFiles } from "./tls.js";

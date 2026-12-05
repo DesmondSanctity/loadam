@@ -5,6 +5,7 @@
 // not loadam.
 
 import { buildSpec, normalize, operations, startServer } from "./lib/api.mjs";
+import { tlsFetch } from "./lib/tls.mjs";
 import { targets } from "./targets.mjs";
 
 function sampleBody(res, t, ids) {
@@ -22,14 +23,31 @@ function sampleBody(res, t, ids) {
 
 async function authHeaders(t, url) {
   if (t.auth?.scheme === "apiKey") return { [t.auth.name]: t.auth.value };
+  if (t.auth?.scheme === "login") {
+    const u = t.auth.users[0];
+    const r = await fetch(`${url}/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: u.email, password: u.password }),
+    });
+    if (t.auth.cookie) return { cookie: (r.headers.get("set-cookie") ?? "").split(";")[0] };
+    return { authorization: `Bearer ${(await r.json()).data.token}` };
+  }
   if (t.auth?.scheme === "oauth2") {
+    const a = t.auth;
+    const grant =
+      a.flow === "password"
+        ? { grant_type: "password", username: a.users[0].username, password: a.users[0].password }
+        : a.flow === "authorizationCode"
+          ? { grant_type: "refresh_token", refresh_token: a.refreshTokens[0].token }
+          : { grant_type: "client_credentials" };
     const r = await fetch(`${url}/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        grant_type: "client_credentials",
-        client_id: t.auth.clientId,
-        client_secret: t.auth.clientSecret,
+        ...grant,
+        client_id: a.clientId,
+        ...(a.clientSecret ? { client_secret: a.clientSecret } : {}),
       }),
     });
     return { authorization: `Bearer ${(await r.json()).access_token}` };
@@ -47,8 +65,9 @@ async function idealRun(t, url) {
         op.res && op.res.idParam === p ? op.res : t.resources.find((r) => r.idParam === p);
       return encodeURIComponent(String(ids[owner.name]));
     });
+  const get = t.auth?.scheme === "mtls" ? tlsFetch : fetch;
   const send = async (method, path, body, contentType = "application/json") => {
-    const r = await fetch(url + path, {
+    const r = await get(url + path, {
       method,
       headers: { ...auth, ...(body !== undefined ? { "content-type": contentType } : {}) },
       body:

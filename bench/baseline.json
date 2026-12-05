@@ -1,5 +1,5 @@
 {
-  "createdAt": "2026-12-05T14:26:18.672Z",
+  "createdAt": "2026-12-05T19:41:05.914Z",
   "totals": {
     "smokeSuccessPct": 100,
     "fakeIdPct": 0,
@@ -652,7 +652,7 @@
         }
       },
       "load": {
-        "requests": 661311,
+        "requests": 674326,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -662,7 +662,262 @@
       "badCreds": {
         "exit": 2,
         "stopped": true,
-        "opRequests": 1
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "password",
+      "tests": "OAuth2 password grant (a public client: client id, no secret) with 8s tokens. loadam must swap the username and password for tokens and keep them fresh under load.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /tickets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /tickets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /tickets/{ticketId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /tickets/{ticketId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /tickets/{ticketId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 672351,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 1,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "refresh",
+      "tests": "Authorization-code OAuth2: loadam gets one refresh token per user (as from a browser login) and must swap it for 8s access tokens. The server rotates refresh tokens, so each VU has to keep the new one, and the preflight check's rotation must reach the VU that shares its user.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /docs": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /docs": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /docs/{docId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /docs/{docId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /docs/{docId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 620901,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 4,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "mtls",
+      "tests": "An HTTPS API that refuses connections without a client certificate (mutualTLS in an OpenAPI 3.1 spec). loadam must send the certificate on every connection under load, and stop with exit 2 before any load when there is none.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /devices": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /devices": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /devices/{deviceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /devices/{deviceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /devices/{deviceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 654096,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 0,
+        "users": 0,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
       },
       "drift": {
         "readOps": 2,
@@ -737,7 +992,7 @@
         }
       },
       "load": {
-        "requests": 574535,
+        "requests": 547040,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -822,7 +1077,7 @@
         }
       },
       "load": {
-        "requests": 510146,
+        "requests": 506906,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -907,7 +1162,7 @@
         }
       },
       "load": {
-        "requests": 480216,
+        "requests": 462131,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 5,

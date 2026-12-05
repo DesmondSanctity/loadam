@@ -13,6 +13,8 @@ export interface ProbeOptions {
   safeOnly?: boolean;
   /** Path-param values keyed by param name. These win over discovered ids. */
   pathParams?: Record<string, string | number>;
+  /** fetch to use, e.g. one that presents a client certificate. Default: global fetch. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -85,7 +87,7 @@ export async function probeOperations(
       try {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), timeout);
-        const resp = await fetch(url, {
+        const resp = await (opts.fetch ?? fetch)(url, {
           method: op.method,
           headers: opts.headers ?? {},
           signal: ac.signal,
