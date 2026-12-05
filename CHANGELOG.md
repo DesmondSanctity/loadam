@@ -4,6 +4,8 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 ### Added
 
 - **Load testing gated endpoints.** The k6 rig now handles APIs behind a login:
