@@ -2,9 +2,11 @@
 
 Landing page + docs for [loadam](https://github.com/DesmondSanctity/loadam).
 
-Stack: [Astro 5](https://astro.build) + [Starlight](https://starlight.astro.build) for docs + custom Astro landing + [Svelte 5](https://svelte.dev) islands for interactive bits.
+Stack: [Astro 7](https://astro.build) + [Starlight](https://starlight.astro.build) for docs + custom Astro landing + [Svelte 5](https://svelte.dev) islands for interactive bits.
 
 ## Develop
+
+Needs Node 22.23.4+ (Astro 7). CI builds the site only in its Node 22 job.
 
 ```bash
 pnpm install
@@ -40,4 +42,4 @@ For Cloudflare Pages: build command `pnpm --filter loadam-website build`, output
 
 ## Brand
 
-Amber → red gradient (`#f59e0b` → `#ef4444`), matching the CLI banner and the HTML report. See [src/styles/global.css](src/styles/global.css) for tokens.
+Mono + lime: black and white do the work, lime (`#c6ff3d`) marks the one thing that matters. See [src/styles/global.css](src/styles/global.css) for tokens. (The CLI banner and HTML report still use the older amber → red gradient.)

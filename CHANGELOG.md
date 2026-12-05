@@ -4,6 +4,32 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **`loadam contract --run`** (with `--python` / `LOADAM_PYTHON`) runs the generated suite with pytest and archives `contract-junit.xml` and the failures. `loadam show` lists failing tests and `loadam report` renders them with a "passed/total tests" status.
+- **Stateful contract tests.** loadam adds OpenAPI links inferred from the resource graph (create/list → item ops, and between ops on the same item), so Schemathesis chains create → read → update → delete with real IDs and catches use-after-delete (`ST301`) and lost creates (`ST302`).
+- **`loadam.config.json`** (`--config` on `init`, `test`, `contract`, `mcp`, `diff`) corrects inferred ID fields, body references, and path parameters. Unknown names fail with the list of known ones.
+- **Body references from field descriptions**: a `buyer` field described as "The customer placing the order" now points at `Customer`. Also honours `x-loadam-ref`.
+- **Accuracy benchmark** in `bench/`: `pnpm bench` (smoke + drift vs a saved baseline), `pnpm bench:contract` (planted bugs vs false alarms), `pnpm bench:real` (public APIs, gentle traffic only).
+- **OAuth2 client credentials** in the contract suite and `loadam diff` (token fetched from the spec's `tokenUrl`).
+
+### Changed
+
+- **Contract suite rewritten for Schemathesis 4** (`schemathesis>=4,<5`). The old suite targeted Schemathesis 3 and failed on startup with 4. Credentials now come from an auth provider in `loadam_hooks.py`; every check runs, derandomized. "Valid data rejected" is turned off only for operations whose bodies reference other resources.
+- **k6 rig reuses real IDs**: from create responses (including `Location` headers and `{ data }` envelopes), list responses, and hypermedia links; body references are filled with records the run created.
+- **`loadam diff`** reads credentials from the spec's security schemes and discovers IDs from list responses.
+- **Website** moved to Astro 7.4 / Starlight 0.43 (fixes GHSA-26w7-cxv4-gfx2) and needs Node 22.23.4+ to build. The CLI still supports Node 20.
+
+### Fixed
+
+- Generated `flow.js` lost the backslashes in its numeric-ID regex (`/^-?d+(.d+)?$/`), so numeric IDs read from URLs were never coerced to numbers.
+- Type error in `compareVersions` under `noUncheckedIndexedAccess`; `pnpm typecheck` passes again.
+- `pnpm lint` passes on the whole repo (ignores `website/.astro`, no `useConst` false positives in Svelte/Astro).
+
+### Results
+
+Benchmark before → after: smoke operations with a 2xx 91.8% → 100%; requests with made-up path IDs 10% → 0%; bodies pointing at made-up records 33.3% → 0%; contract planted bugs found 0/6 → 6/6 with 0 false alarms.
+
 ## [0.2.4] - 2026-05-02
 
 ### Added

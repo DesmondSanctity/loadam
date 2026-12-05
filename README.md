@@ -1,6 +1,12 @@
 # loadam
 
-> Point loadam at an OpenAPI spec. Get back a working **k6 load test**, a **Schemathesis contract suite**, and an **MCP server** for agents — in one command. OSS, Apache 2.0.
+[![CI](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/loadam)](https://www.npmjs.com/package/loadam)
+[![npm downloads](https://img.shields.io/npm/dm/loadam)](https://www.npmjs.com/package/loadam)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933)](#install)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
+> Point loadam at an OpenAPI spec. Get back a working **k6 load test**, a **Schemathesis contract suite**, a **drift check** against your live API, and an **MCP server** for agents. OSS, Apache 2.0.
 
 <p align="center">
  <img src="https://raw.githubusercontent.com/DesmondSanctity/loadam/main/.github/assets/demo.svg" alt="loadam in 30 seconds" width="720">
@@ -13,7 +19,7 @@ loadam test ./openapi.yaml --target https://api.example.com
 loadam report --open     # Single-file HTML report with charts.
 ```
 
-That's it. One spec → three production-grade rigs **plus** a session archive and an HTML report. **One engine, two surfaces:**
+That's it. One spec → a load test, a contract suite, a drift check, and an MCP server, **plus** a session archive and an HTML report. **One engine, two surfaces:**
 
 - **Test surface** — adversarial. Break the API: load, perf, contract drift.
 - **Agent surface** — cooperative. Let LLM agents use the API safely via MCP (stdio + HTTP).
@@ -54,9 +60,9 @@ loadam history
 loadam show latest
 loadam report latest --open
 
-# 4. Generate a property-based Schemathesis contract suite.
-loadam contract ./openapi.yaml --target https://api.example.com
-cd loadam-out/contract && pip install -e . && pytest
+# 4. Generate and run a Schemathesis contract suite (sends writes: use staging).
+pip install "schemathesis>=4,<5" pytest python-dotenv
+loadam contract ./openapi.yaml --target https://staging.example.com --run
 
 # 5. Generate an MCP server. Read-only by default.
 loadam mcp ./openapi.yaml
@@ -87,13 +93,13 @@ Set `LOADAM_TARGET` once per shell to drop the `--target` flag from every invoca
 | ----------------------------- | --------------------------------------------------------------------- | --------------------------------- |
 | `loadam init <spec>`          | Parse spec → IR with inferred resource graph                          | `loadam.ir.json`                  |
 | `loadam test <spec>`          | Compile + (optionally) run k6 smoke / load; archives the session      | `loadam-out/k6/` + session        |
-| `loadam contract <spec>`      | Compile to a Schemathesis pytest project                              | `loadam-out/contract/` + session  |
+| `loadam contract <spec>`      | Compile to a Schemathesis pytest project; `--run` runs it             | `loadam-out/contract/` + session  |
 | `loadam mcp <spec>`           | Compile to a runnable MCP server (stdio + HTTP)                       | `loadam-out/mcp/`                 |
 | `loadam diff <spec>`          | Probe a live API and report spec-vs-reality drift                     | Markdown + session                |
 | `loadam history`              | List archived sessions (newest first)                                 | table or `--json`                 |
-| `loadam show <id\|latest>`    | Show a session's metadata + inline k6/drift summary                   | text or `--json`                  |
+| `loadam show <id\|latest>`    | Show a session's metadata + inline k6/drift/contract summary          | text or `--json`                  |
 | `loadam report <id\|latest>`  | Render a single-file HTML report (charts, threshold table)            | `report.html` (`--open` to view)  |
-| `loadam clean`                | Prune session archive (`--older-than 7d`, `--dry-run` by default)     | text or `--json`                  |
+| `loadam clean`                | Prune session archive (`--older-than 7d`; dry run unless `--yes`)     | text or `--json`                  |
 | `loadam auth import`          | Infer an auth profile from a `curl` command                           | JSON / pretty                     |
 | `loadam update`               | Check npm for a newer version of `loadam`                             | text or `--json`                  |
 | `loadam completion`           | Print bash/zsh/fish completion script                                 | stdout                            |
@@ -129,10 +135,34 @@ Every `loadam test`, `loadam contract`, and `loadam diff` invocation is archived
 loadam history                       # newest 20 sessions
 loadam show latest                   # inline k6 p95 / threshold pass-fail
 loadam report latest --open          # one-file HTML report (charts, dark mode)
-loadam clean --older-than 7d --apply # prune old runs
+loadam clean --older-than 7d --yes   # prune old runs (dry run without --yes)
 ```
 
 The HTML report is a single self-contained file (no external CDNs, no JS dependencies) and is safe to drop into a CI artefact store, gh-pages, or Slack. It includes a per-endpoint sidebar with live p95 and status-code distribution, filter chips (All / Failed / Flaky / Passed), and a three-tier overall status (passed · flaky · failed) so you can tell at a glance whether a run is genuinely broken or just noisy.
+
+## How accurate is it?
+
+Measured, not assumed. The [`bench/`](bench/) suite runs loadam against reference APIs whose ground truth is known, and exits non-zero if any number gets worse than the saved baseline:
+
+| Metric | Result |
+| --- | --- |
+| Smoke test: operations that get a 2xx | 100% |
+| Requests using a made-up path ID / body reference | 0% / 0% |
+| Drift check: planted mismatches found, false findings | 100%, 0 |
+| Contract tests: planted bugs found, false alarms on correct APIs | 6/6, 0 |
+| Real APIs (PokeAPI, FakeRESTApi, Petstore v3): failures caused by loadam | 0 (PokeAPI 102/102) |
+
+```bash
+pnpm build && pnpm bench   # also: pnpm bench:contract, pnpm bench:real
+```
+
+When loadam can't tell from the spec which resource a field points at (say `Transfer.from` → `Account`), tell it once in `loadam.config.json`; every command picks it up:
+
+```json
+{ "refs": { "Transfer.from": "Account" }, "resources": { "Product": { "idField": "sku" } } }
+```
+
+See [bench/README.md](bench/README.md) for how each metric is scored.
 
 ## Why loadam
 
@@ -140,7 +170,7 @@ Most teams have an OpenAPI spec sitting in a repo and **none** of the rigs that 
 
 ## Privacy & telemetry
 
-**Zero telemetry.** No analytics, no crash reporting, no phone-home. The CLI only makes network requests when you explicitly run `loadam diff --target <url>`. Generated rigs talk only to whatever target you configure. See [SECURITY.md](SECURITY.md) for the full guarantee.
+**Zero telemetry.** No analytics, no crash reporting, no phone-home. The CLI only talks to the API you point it at (`loadam diff`, and the k6 or contract runs it starts for you), plus the npm registry when you run `loadam update`. Generated rigs talk only to whatever target you configure. See [SECURITY.md](SECURITY.md) for the full guarantee.
 
 ## Shell completion
 
@@ -168,7 +198,7 @@ packages/
 
 ## Status
 
-V1 (this) targets **petstore-class specs** end-to-end. Stripe-class specs (polymorphism, discriminators, recursive $refs) graduate in V1.1.
+loadam handles CRUD-style specs end-to-end, including nested resources, wrapped responses, and specs with 100+ operations (PokeAPI's 102 pass the smoke test). Heavy polymorphism (`oneOf`, discriminators) may still need hand edits to the generated files.
 
 |                           | V1                    | V1.1                         |
 | ------------------------- | --------------------- | ---------------------------- |
@@ -178,14 +208,15 @@ V1 (this) targets **petstore-class specs** end-to-end. Stripe-class specs (polym
 | Schemathesis contract     | ✅                    |                              |
 | Drift report              | ✅                    |                              |
 | MCP server (stdio + HTTP) | ✅ read-only default  | per-op `--writes` opt-in     |
-| Auth                      | bearer, apiKey, basic | OAuth2 PKCE, AWS sigv4, mTLS |
-| Spec scale                | ~10 ops               | ~600 ops + polymorphism      |
+| Auth                      | bearer, apiKey, basic, OAuth2 client credentials¹ | OAuth2 PKCE, AWS sigv4, mTLS |
+| Spec scale                | 100+ ops              | ~600 ops + polymorphism      |
+
+¹ k6 test, contract suite, and `diff`. The generated MCP server leaves OAuth2 for you to wire up.
 
 ## Examples
 
 - [examples/basic-openapi](examples/basic-openapi/) — petstore, no auth required to generate
 - [examples/with-auth](examples/with-auth/) — bookstore with bearer auth + multi-server
-- [examples/demo](examples/demo/) — a real `report.html` generated against live petstore
 
 ## Development
 
@@ -193,12 +224,14 @@ V1 (this) targets **petstore-class specs** end-to-end. Stripe-class specs (polym
 pnpm install
 pnpm -r build
 pnpm -r test
+pnpm lint && pnpm typecheck
+pnpm bench          # accuracy benchmark (needs k6)
 ```
 
 Conventions:
 
-- TypeScript strict + ESM; Node 20+; pnpm 9.15+.
-- Biome for formatting (1-space indent, single quotes). Run `pnpm fix`.
+- TypeScript strict + ESM; Node 20+ (the website needs Node 22.23.4+); pnpm 9.15+.
+- Biome for formatting and linting (2-space indent, double quotes). Run `pnpm fix`.
 - Vitest for tests. Every package ships with goldens against the petstore fixture.
 
 ## Documentation

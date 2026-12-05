@@ -49,9 +49,8 @@ node ./packages/cli/dist/bin.js mcp $SPEC -o /tmp/bookstore-mcp --target $TARGET
 node ./packages/cli/dist/bin.js mcp $SPEC -o /tmp/bookstore-mcp-writes --target $TARGET --writes
 # Tools: listBooks, getBook, createBook, deleteBook
 
-# Contract suite (Python).
-node ./packages/cli/dist/bin.js contract $SPEC -o /tmp/bookstore-contract --target $TARGET
-# Run with: API_TOKEN=... pytest
+# Contract suite (Python). --run runs it and archives the results.
+API_TOKEN=... node ./packages/cli/dist/bin.js contract $SPEC -o /tmp/bookstore-contract --target $TARGET --run
 ```
 
 ## Running the MCP server
@@ -84,4 +83,4 @@ export function authQuery() {
 }
 ```
 
-Same shape across `@loadam/test-k6`, `@loadam/mcp`, and the contract suite — single source of behaviour.
+`@loadam/test-k6` emits the same shape. The contract suite reads the same `API_TOKEN` through a Schemathesis auth provider in `loadam_hooks.py`, so one env var drives every rig.
