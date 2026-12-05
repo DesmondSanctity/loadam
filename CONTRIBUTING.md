@@ -5,14 +5,14 @@ Thanks for considering a contribution. Loadam is OSS under Apache 2.0 — patche
 ## Quick start
 
 ```bash
-git clone https://github.com/your-org/loadam.git
+git clone https://github.com/DesmondSanctity/loadam.git
 cd loadam
 pnpm install
 pnpm -r build
 pnpm -r test
 ```
 
-Requires Node 20+, pnpm 9.15+.
+Requires Node 20+ and pnpm 9.15+. Building the website needs Node 22.23.4+ (Astro 7).
 
 ## How the codebase is organised
 
@@ -26,7 +26,7 @@ input adapters → IR → compilers
 ## Coding conventions
 
 - TypeScript strict + ESM throughout. No CommonJS.
-- [Biome](https://biomejs.dev/) for formatting and linting (1-space indent, single quotes). Run `pnpm fix` before pushing.
+- [Biome](https://biomejs.dev/) for formatting and linting (2-space indent, double quotes). Run `pnpm fix` before pushing.
 - Comments explain _why_, not _what_. Skip docstrings on self-evident code; do explain non-obvious tradeoffs.
 - Keep emitted (generated) code human-readable. The output is going to be reviewed in PRs by users.
 - Avoid defensive coding for impossible scenarios. Validate at boundaries (`parseIR()` after every adapter) and trust internal invariants.
@@ -39,7 +39,19 @@ Every package ships goldens against [fixtures/specs/petstore.openapi.yaml](fixtu
 2. If your change crosses package boundaries, add a CLI integration test in [packages/cli/test/cli.test.ts](packages/cli/test/cli.test.ts).
 3. If your change affects emitted code, run a manual end-to-end against [Prism](https://stoplight.io/open-source/prism) (`npx @stoplight/prism-cli mock fixtures/specs/petstore.openapi.yaml`).
 
-CI must stay green: `pnpm -r build && pnpm -r test`.
+CI must stay green: `pnpm lint && pnpm -r build && pnpm -r test`. `pnpm typecheck` should pass too.
+
+### Accuracy benchmark
+
+If your change touches inference (`graph`), data generation, or any compiler, run the benchmark before and after:
+
+```bash
+pnpm build && pnpm bench    # smoke + drift vs bench/baseline.json; exits 1 on any regression
+pnpm bench:contract         # contract suite vs planted bugs (needs Python + Schemathesis 4)
+pnpm bench:real             # public APIs, gentle traffic only (needs network)
+```
+
+If a change improves the numbers, save the new baseline with `pnpm bench:baseline` and commit `bench/baseline.json`. Don't fix a low score by special-casing a benchmark API: loadam has to work on any spec. See [bench/README.md](bench/README.md).
 
 ## Git hooks
 
