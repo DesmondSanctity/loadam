@@ -108,10 +108,35 @@ jobs:
       git tag "v${{ steps.local.outputs.version }}"
       git push origin "v${{ steps.local.outputs.version }}"
 
+   - name: Release notes from CHANGELOG
+     if: steps.decide.outputs.publish == 'true'
+     env:
+      VERSION: ${{ steps.local.outputs.version }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+     run: |
+      # The version's CHANGELOG section, minus its heading; relative links
+      # point at the repo because release pages can't resolve them.
+      awk -v v="$VERSION" '
+       index($0, "## [" v "]") == 1 { on = 1; next }
+       on && /^## \[/ { exit }
+       on && /^\[[^]]+\]: / { exit }
+       on { print }
+      ' CHANGELOG.md \
+       | sed -E "s#\]\(([^)#:]+)\)#](${REPO_URL}/blob/main/\1)#g" \
+       | sed -e '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > release-notes.md
+      if ! grep -q '[^[:space:]]' release-notes.md; then
+       echo "See [CHANGELOG.md](${REPO_URL}/blob/main/CHANGELOG.md)." > release-notes.md
+      fi
+      prev=$(git tag --list 'v*' --sort=v:refname | grep -B1 -x "v$VERSION" | grep -vx "v$VERSION" || true)
+      if [ -n "$prev" ]; then
+       printf '\n**Full Changelog**: %s/compare/%s...v%s\n' "$REPO_URL" "$prev" "$VERSION" >> release-notes.md
+      fi
+      cat release-notes.md
+
    - name: Create GitHub Release
      if: steps.decide.outputs.publish == 'true'
      uses: softprops/action-gh-release@v2
      with:
       tag_name: v${{ steps.local.outputs.version }}
       name: v${{ steps.local.outputs.version }}
-      generate_release_notes: true
+      body_path: release-notes.md

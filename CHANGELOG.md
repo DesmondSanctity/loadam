@@ -97,7 +97,7 @@ Benchmark before → after: smoke operations with a 2xx 91.8% → 100%; requests
 - `packages/test-k6` `emitSmokeJs(ctx)` / `emitLoadJs(ctx)` now take the compiler ctx and embed `emitOpThresholds(ctx)` output.
 - 14 report tests + 8 test-k6 + 34 cli passing.
 
-## [0.2.3] - 2026-05-15
+## [0.2.3] - 2026-05-01
 
 ### Added
 
