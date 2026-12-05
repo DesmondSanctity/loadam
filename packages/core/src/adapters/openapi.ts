@@ -237,6 +237,7 @@ function extractOperations(doc: AnyOpenAPI): Operation[] {
         body: extractRequestBody(opObj.requestBody),
         responses: extractResponses(opObj.responses ?? {}),
         security: extractSecurityRefs(opObj.security ?? doc.security),
+        securityRequirements: extractRequirements(opObj.security ?? doc.security),
         safety,
         idempotency: method === "GET" || method === "HEAD" ? "idempotent" : "unknown",
       });
@@ -314,9 +315,18 @@ function extractResponses(
         examples: media.example !== undefined ? [media.example] : undefined,
       };
     }
+    const headers = Object.entries(resp.headers ?? {})
+      .filter(([, h]) => !isRef(h))
+      .map(([name, h]) => ({
+        name,
+        schema: schemaFromAny((h as { schema?: unknown }).schema ?? { type: "string" }),
+        required: !!(h as { required?: boolean }).required,
+        description: (h as { description?: string }).description,
+      }));
     out.push({
       status: numericStatus as number | "default",
       description: resp.description,
+      headers: headers.length > 0 ? headers : undefined,
       contentTypes: Object.keys(contentTypes).length > 0 ? contentTypes : undefined,
     });
   }
@@ -332,6 +342,18 @@ function extractSecurityRefs(security: Array<Record<string, string[]>> | undefin
     }
   }
   return refs;
+}
+
+function extractRequirements(
+  security: Array<Record<string, string[]>> | undefined,
+): AuthRef[][] | undefined {
+  if (!security) return undefined;
+  return security.map((entry) =>
+    Object.entries(entry).map(([profileId, scopes]) => ({
+      profileId,
+      scopes: scopes.length > 0 ? scopes : undefined,
+    })),
+  );
 }
 
 function inferSafety(method: HttpMethod): Safety {

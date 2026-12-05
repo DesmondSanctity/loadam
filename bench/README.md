@@ -41,7 +41,10 @@ drift can be reached. If the self-test fails, fix the benchmark, not loadam.
 | `orders`   | Create returns 201 + `Location` and no body; foreign key named `buyer`.         |
 | `ledger`   | Foreign keys `from`/`to` that no name or description can reveal: needs `loadam.config.json`. |
 | `vault`    | API key in a header, declared in the spec; requests without it get 401.          |
-| `tokens`   | OAuth2 client credentials with a relative `tokenUrl`.                            |
+| `tokens`   | OAuth2 client credentials with a relative `tokenUrl`; tokens last 8 seconds.    |
+| `session`  | Login returns a JWT that lasts 8 seconds; the list route is public. No config.  |
+| `cookies`  | Login sets an `sid` cookie that lasts 8 seconds; the spec declares no scheme.   |
+| `tenants`  | Ten accounts, passed with `--users`; each load VU must log in as its own user.  |
 | `catalog`  | Read-only seeded API with string ids that must come from list responses.        |
 | `drift`    | Three planted spec-vs-server mismatches plus a clean resource.                  |
 
@@ -52,6 +55,11 @@ drift can be reached. If the self-test fails, fix the benchmark, not loadam.
 | Smoke: ops with a 2xx                    | Operations the smoke test actually exercised successfully        | 100%   |
 | Smoke: requests using made-up path IDs   | Requests whose `{id}` didn't exist on the server                 | 0%     |
 | Smoke: bodies referencing made-up IDs    | Create/update bodies pointing at records that don't exist        | 0%     |
+| Smoke: requests rejected for auth (401)  | Requests that reached a gated route without working credentials | 0      |
+| Load: requests rejected for auth (401)   | The same during a 20-second load test, after tokens expire       | 0      |
+| Credentials sent to public routes        | Requests to `security: []` routes that carried credentials       | 0      |
+| Load: VUs not given their own user       | With `--users`: VUs that logged in as someone else's account     | 0      |
+| Wrong credentials not stopped up front   | Auth targets where a wrong password didn't exit 2 before load    | 0      |
 | Diff: GET ops reached with real IDs      | Read endpoints `diff` actually checked                           | 100%   |
 | Diff: planted drift found                | Recall on the planted mismatches                                 | 100%   |
 | Diff: false-positive findings            | Findings on things that aren't actually drifted                  | 0      |

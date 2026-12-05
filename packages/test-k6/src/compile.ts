@@ -1,4 +1,4 @@
-import type { IR } from "@loadam/core";
+import type { IR, Operation } from "@loadam/core";
 import { type AuthEmission, emitAuth } from "./auth.js";
 import { type FixturePool, buildFixturePool } from "./fixtures.js";
 import { defaultBaseUrl, sequenceForSmoke } from "./sequence.js";
@@ -7,6 +7,7 @@ import {
   emitEnvExample,
   emitFixturesJson,
   emitFlowJs,
+  emitGitignore,
   emitLoadJs,
   emitPackageJson,
   emitReadme,
@@ -39,8 +40,10 @@ export interface CompileK6Result {
  */
 export function compileK6(ir: IR, opts: CompileK6Options = {}): CompileK6Result {
   const baseUrl = opts.baseUrl ?? defaultBaseUrl(ir);
-  const sequencedOps = sequenceForSmoke(ir);
   const auth = emitAuth(ir);
+  // Logging in is auth, not load; logging out would end the session every other request uses.
+  const skip = new Set(auth.loginOps);
+  const sequencedOps = sequenceForSmoke(ir).filter((op) => !skip.has(op.id) && !isLogout(op));
   const fixtures = buildFixturePool(ir, {
     size: opts.fixtureSize,
     seed: opts.seed,
@@ -57,7 +60,14 @@ export function compileK6(ir: IR, opts: CompileK6Options = {}): CompileK6Result 
     "package.json": emitPackageJson(ctx),
     ".env.example": emitEnvExample(ctx),
     "README.md": emitReadme(ctx),
+    ".gitignore": emitGitignore(),
   };
 
   return { files, fixtures, auth, baseUrl };
+}
+
+const LOGOUT = /log-?out|sign-?out/i;
+
+function isLogout(op: Operation): boolean {
+  return op.method !== "GET" && (LOGOUT.test(op.id) || LOGOUT.test(op.path));
 }

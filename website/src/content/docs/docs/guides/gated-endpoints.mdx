@@ -1,0 +1,116 @@
+---
+title: Load testing gated endpoints
+description: Log in, keep tokens fresh, give each virtual user its own account, and stop early when the credentials are wrong.
+---
+
+Most real APIs sit behind a login. A load test against them has more to get right than a smoke test: tokens expire partway through the run, many users share one rate limit, and a wrong password can look like a broken API. The k6 rig that `loadam test` generates handles each of these.
+
+## Which requests get credentials
+
+Each request sends only the credentials its operation's `security` asks for:
+
+- An operation with `security: []` is public. It gets no credentials at all.
+- When an operation accepts more than one option (for example an admin API key **or** a user token), the rig uses the first option whose env vars are set.
+- When the spec declares no security anywhere, every scheme it defines is sent, as before.
+
+Two schemes that both use the `Authorization` header no longer overwrite each other, because each request only gets the ones it needs.
+
+This applies to the k6 load test. `loadam diff` and the contract suite still send every credential they have to every operation, public ones included. Public endpoints normally ignore them, so the results are the same.
+
+## Logging in
+
+If your API hands out tokens from a login call (`POST /auth/login` with an email and password, returning a token), loadam finds it in the spec and logs in for you. It looks for a public `POST` whose path or operation id says *login*, *signin*, *sessions*, *auth* or *token*, whose body takes a user and a password, and whose response has a `token`, `access_token` or similar field. The field can sit inside an envelope such as `data.token`. When the response sets a cookie and has no token field, loadam treats it as a cookie session.
+
+When it finds one, `loadam test` says so:
+
+```text
+ℹ   Login: each VU logs in via POST /auth/login (detected in the spec) and renews its token.
+```
+
+Set `API_USER` and `API_PASS`. Each virtual user (VU) logs in once, puts the token where the spec's scheme expects it, and keeps the login request out of the measured results. If `API_TOKEN` is also set, that fixed token is used instead of logging in.
+
+Logout operations are never called during the run: logging out would end the session the other requests depend on.
+
+### Declare it yourself
+
+If loadam finds more than one candidate, finds none, or picks the wrong one, set it in `loadam.config.json`. The config always wins over what loadam detects:
+
+```json
+{
+  "auth": {
+    "login": {
+      "operation": "POST /v2/sessions",
+      "body": { "username": "${API_USER}", "password": "${API_PASS}", "client": "load-test" },
+      "token": "session.jwt",
+      "expiresIn": "session.ttl",
+      "use": "Authorization: Bearer {token}"
+    }
+  }
+}
+```
+
+| Field       | Meaning                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `operation` | The login operation: its `operationId`, or `METHOD /path`.                                                    |
+| `body`      | The request body. `${NAME}` is replaced with that env var when the test runs, so no secrets go in the file. |
+| `token`     | Dotted path to the token in the response. Leave it out for a cookie session.                                  |
+| `expiresIn` | Dotted path to the token's lifetime in seconds. Optional; see below.                                          |
+| `use`       | Where the token goes: `Header-Name: Bearer {token}`, `query name={token}` or `cookie name={token}`.          |
+| `scheme`    | The security scheme the token stands in for. Only needed when the spec has more than one.                     |
+
+Set `"login": false` to turn detection off.
+
+## Tokens that expire
+
+A load run lasts longer than many tokens. The rig works out when each token expires and fetches a new one shortly before then. It reads the expiry from:
+
+1. the `expiresIn` path, or `expires_in` in the login or OAuth2 response;
+2. the `exp` claim when the token is a JWT;
+3. `Max-Age` or `Expires` on a session cookie.
+
+If the API still answers `401`, the rig fetches a new token and retries that request once. The number of renewals shows in the k6 output as `loadam_auth_refreshes` and in the HTML report as **token renewals**. Requests still rejected after the retry are counted in `loadam_auth_rejected`.
+
+loadam doesn't call refresh-token endpoints: when a token runs out, the VU simply logs in again with the same username and password. This works for logins and OAuth2 client credentials. A fixed `API_TOKEN` can't be renewed, so `loadam test` warns before the run when it's a JWT that will expire before the run ends.
+
+## One user per virtual user
+
+With one account, every VU shares its rate limit and sees the same data, which isn't how real traffic looks. Give each VU its own account with a CSV file:
+
+```csv
+API_USER,API_PASS
+ada@example.com,pw-1
+bo@example.com,pw-2
+cy@example.com,pw-3
+```
+
+```bash
+loadam test ./openapi.yaml --users ./users.csv --mode load
+```
+
+The header row names the env vars, and each row is one user. VU 1 gets row 1, VU 2 gets row 2, and so on. When there are more VUs than rows, rows are reused, and `loadam test` tells you. Any env var can be a column, so a file of `API_TOKEN` values works too.
+
+The file is copied into the rig as `users.csv`, which is git-ignored and never copied into the session archive. You can also set `"users": "./users.csv"` under `auth` in `loadam.config.json`, or drop a `users.csv` into the rig folder yourself.
+
+## Wrong credentials stop the run
+
+Before any load is sent, k6's `setup()` checks the credentials. Every login has to succeed, and the simplest authenticated `GET` (a list endpoint with no required parameters) must not return `401`. If either check fails, the test stops with a message naming the env vars to check, and `loadam test` exits with code **2**, so CI can tell bad credentials from a failed test:
+
+```text
+level=error msg="test aborted: loadam: auth check failed: login via POST /auth/login failed. Check API_PASS, API_USER."
+ℹ The auth check failed before any load was sent (see the k6 message above). Fix the credentials, or pass --no-preflight to skip the check.
+```
+
+A `403` only prints a warning, because the credentials may be valid but lack access to that endpoint. Skip the check with `--no-preflight`, or with `LOADAM_PREFLIGHT=0` when you run k6 yourself.
+
+## Contract tests and drift checks
+
+`loadam contract` and `loadam diff` use the same login. The contract suite logs in again when the token expires, so long suites keep working. The generated MCP server doesn't log in for you: set the scheme's token env var instead.
+
+## How it's measured
+
+The [accuracy benchmark](/docs/concepts/accuracy) includes APIs with 8-second JWTs, expiring session cookies, OAuth2 tokens and ten separate user accounts. Each one runs a 20-second load test, which has to finish with no `401`s, no credentials sent to public routes, and each VU logged in as its own user. A run with the wrong password has to stop with exit code 2 before sending any load.
+
+## Related
+
+- [Auth profiles](/docs/guides/auth-profiles): the schemes loadam reads and their env vars.
+- [`loadam test`](/docs/commands/test): all the flags and exit codes.

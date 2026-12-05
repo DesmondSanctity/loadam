@@ -145,13 +145,88 @@ export const targets = [
     tests:
       "OAuth2 client credentials with a relative tokenUrl: fetch a token, then send it as Bearer.",
     smoke: true,
-    auth: { scheme: "oauth2", clientId: "bench-client", clientSecret: "bench-secret" },
+    auth: { scheme: "oauth2", clientId: "bench-client", clientSecret: "bench-secret", ttl: 8 },
     env: { OAUTH_CLIENT_ID: "bench-client", OAUTH_CLIENT_SECRET: "bench-secret" },
+    // Tokens last 8s: a load run only stays free of 401s if loadam fetches new ones.
+    load: true,
+    badEnv: { OAUTH_CLIENT_SECRET: "wrong" },
     resources: [
       {
         name: "invoice",
         collection: "invoices",
         fields: { total: { type: "integer", minimum: 1, required: true } },
+      },
+    ],
+  },
+  {
+    name: "session",
+    title: "Session",
+    tests:
+      "Email + password login returns a JWT (in `data.token`) that expires after 8s; the list route is public. No config: loadam must find the login, keep tokens fresh under load, and send nothing to the public route.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "login",
+      ttl: 8,
+      users: [{ email: "ada@example.com", password: "pw-ada" }], // ggignore: fake credentials for the in-process mock API
+      publicOps: ["GET /notes"],
+    },
+    env: { API_USER: "ada@example.com", API_PASS: "pw-ada" }, // ggignore: fake credentials for the in-process mock API
+    badEnv: { API_PASS: "wrong" }, // ggignore: fake credentials for the in-process mock API
+    resources: [
+      {
+        name: "note",
+        collection: "notes",
+        fields: { text: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "cookies",
+    title: "Cookies",
+    tests:
+      "Login sets an `sid` cookie that expires after 8s, and the spec declares no security scheme at all. loadam must log in again when the session ends.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "login",
+      cookie: true,
+      ttl: 8,
+      users: [{ email: "bo@example.com", password: "pw-bo" }], // ggignore: fake credentials for the in-process mock API
+    },
+    env: { API_USER: "bo@example.com", API_PASS: "pw-bo" }, // ggignore: fake credentials for the in-process mock API
+    badEnv: { API_PASS: "wrong" }, // ggignore: fake credentials for the in-process mock API
+    resources: [
+      {
+        name: "cart",
+        collection: "carts",
+        fields: { label: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "tenants",
+    title: "Tenants",
+    tests:
+      "Ten users, each with their own login. With --users, every load VU must log in as a different user.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "login",
+      ttl: 3600,
+      users: Array.from({ length: 10 }, (_, i) => ({
+        email: `user${i + 1}@example.com`,
+        password: `pw-${i + 1}`, // ggignore: fake credentials for the in-process mock API
+      })),
+    },
+    // diff and the contract suite log in as the first user; k6 VUs use the CSV.
+    env: { API_USER: "user1@example.com", API_PASS: "pw-1" }, // ggignore: fake credentials for the in-process mock API
+    users: `API_USER,API_PASS\n${Array.from({ length: 10 }, (_, i) => `user${i + 1}@example.com,pw-${i + 1}`).join("\n")}\n`, // ggignore: fake credentials for the in-process mock API
+    resources: [
+      {
+        name: "project",
+        collection: "projects",
+        fields: { name: { type: "string", required: true } },
       },
     ],
   },

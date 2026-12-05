@@ -17,6 +17,9 @@ A generated test is only useful if it actually reaches your endpoints. A load te
 | Drift check: false findings                           | 0      | 0      |
 | Contract tests: planted bugs found                    | 6 of 6 | all    |
 | Contract tests: false alarms on correct APIs          | 0      | 0      |
+| Load test, tokens lasting 8 seconds: auth rejections | 0      | 0      |
+| Credentials sent to public routes                     | 0      | 0      |
+| Wrong credentials stopped before any load             | 3 of 3 | all    |
 
 ## How it's measured
 
@@ -28,6 +31,7 @@ The benchmark builds small reference APIs whose behaviour it fully controls, so 
 - creates that answer 201 with a `Location` header and no body;
 - foreign keys whose names don't say what they point at, like `buyer`, or `from` and `to`;
 - API keys and OAuth2 client credentials;
+- logins that return a JWT or set a session cookie, both expiring after 8 seconds, plus public routes and ten separate user accounts (see [gated endpoints](/docs/guides/gated-endpoints));
 - read-only APIs with string IDs that only appear in list responses.
 
 For contract tests, some reference APIs behave exactly as their spec says, so any finding there is a false alarm. Others have planted bugs: a 500 on an edge-case input, a response that breaks its schema, an undeclared status code, an endpoint that ignores its API key, a record that's still readable after `DELETE`, and a record that 404s right after `POST` created it.

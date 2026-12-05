@@ -13,8 +13,11 @@ loadam reads the `securitySchemes` in your spec and creates an **auth profile** 
 | `apiKey` (header, query, or cookie)    | `apiKey`     | The key's name in upper case, e.g. `X-API-Key` becomes `X_API_KEY` |
 | `http` basic                           | `basic`      | `API_USER` + `API_PASS`                                         |
 | `oauth2` client credentials            | `oauth2_cc`  | `<SCHEME_ID>_CLIENT_ID` + `<SCHEME_ID>_CLIENT_SECRET`           |
+| A login operation (`POST /auth/login`) | `login`      | `API_USER` + `API_PASS`, or whatever its body uses              |
 
-For OAuth2, the k6 test, the contract tests, and `loadam diff` fetch a token from the spec's `tokenUrl` for you. The MCP server only generates placeholders for OAuth2 in this version.
+For OAuth2, the k6 test, the contract tests, and `loadam diff` fetch a token from the spec's `tokenUrl` for you, and fetch a new one before it expires. The MCP server only generates placeholders for OAuth2 in this version.
+
+A `login` profile isn't a security scheme: loadam adds it when the spec has a login operation, or when you declare one in `loadam.config.json`. See [Load testing gated endpoints](/docs/guides/gated-endpoints).
 
 Other `http` schemes aren't supported yet. Every `.env.example` that loadam writes lists the exact variable names for your spec.
 
@@ -53,7 +56,7 @@ You can also pass the curl command with `--file <path>` or on stdin. `--json` pr
 
 ## Multiple schemes
 
-If your spec declares several security schemes, loadam creates a profile for each and applies all of them. If your API needs both a bearer token and an API key header, both get sent.
+If your spec declares several security schemes, loadam creates a profile for each. Each request in the k6 test sends the ones its operation's `security` asks for: public operations (`security: []`) get none, and an operation that needs both a bearer token and an API key gets both. When the spec declares no `security` at all, every scheme is sent.
 
 ## Secrets stay out of the generated code
 
@@ -67,3 +70,4 @@ The session archive's `meta.json` redacts any flag whose name matches `/(token|s
 
 - [`loadam auth import`](/docs/reference/cli#auth-import): curl to profile.
 - [`loadam test`](/docs/commands/test): the credential prompts.
+- [Load testing gated endpoints](/docs/guides/gated-endpoints): logins, expiring tokens, one user per VU.

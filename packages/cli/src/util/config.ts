@@ -6,16 +6,21 @@ import { ConfigError, type LoadamConfig, applyConfig } from "@loadam/graph";
 
 export const CONFIG_FILE = "loadam.config.json";
 
+export interface LoadedConfig {
+  path: string;
+  config: LoadamConfig;
+}
+
 /**
  * Find and apply loadam.config.json: `--config <path>` if given, else
- * ./loadam.config.json, else one next to the spec. Returns the path used,
- * or null when there is none.
+ * ./loadam.config.json, else one next to the spec. Returns the file used
+ * and its contents, or null when there is none.
  */
 export async function applyUserConfig(
   ir: IR,
   specPath: string,
   explicit?: string,
-): Promise<string | null> {
+): Promise<LoadedConfig | null> {
   const candidates = explicit
     ? [resolve(explicit)]
     : [resolve(CONFIG_FILE), join(dirname(resolve(specPath)), CONFIG_FILE)];
@@ -36,7 +41,7 @@ export async function applyUserConfig(
     if (err instanceof ConfigError) throw new Error(`${path}: ${err.message}`);
     throw err;
   }
-  return path;
+  return { path, config };
 }
 
 export const CONFIG_OPTION_HELP = `corrections for inferred resources/refs (default: ./${CONFIG_FILE} or one next to the spec)`;

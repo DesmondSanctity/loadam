@@ -15,6 +15,7 @@ describe("compileK6 — petstore", () => {
     expect(names).toEqual(
       [
         ".env.example",
+        ".gitignore",
         "README.md",
         "config.js",
         "fixtures.json",
@@ -31,11 +32,12 @@ describe("compileK6 — petstore", () => {
     inferResourceGraph(ir);
     const { files } = compileK6(ir);
 
-    expect(files["smoke.js"]).toContain("import { runFlow } from './flow.js'");
+    expect(files["smoke.js"]).toContain("import { preflight, runFlow } from './flow.js'");
+    expect(files["smoke.js"]).toContain("export function setup()");
     expect(files["smoke.js"]).toContain("vus: 1");
     expect(files["smoke.js"]).toContain("iterations: 1");
 
-    expect(files["load.js"]).toContain("import { runFlow } from './flow.js'");
+    expect(files["load.js"]).toContain("import { preflight, runFlow } from './flow.js'");
     expect(files["load.js"]).toContain("stages:");
     expect(files["load.js"]).toContain("runFlow(__ITER)");
   });
@@ -194,7 +196,7 @@ describe("compileK6 — query params and body encodings", () => {
     const ir = inferResourceGraph(fromOpenApi(spec));
     const flow = compileK6(ir).files["flow.js"]!;
     expect(flow).toContain(
-      `http.post(buildUrl("/upload", undefined, undefined), 'loadam test bytes'`,
+      `http.post(buildUrl("/upload", undefined, undefined, __a.query), 'loadam test bytes'`,
     );
     expect(flow).toContain(`'Content-Type': "application/octet-stream"`);
   });
@@ -236,14 +238,205 @@ describe("compileK6 — auth", () => {
     expect(auth.envVars).toEqual(["OAUTH_CLIENT_ID", "OAUTH_CLIENT_SECRET"]);
     expect(config).toContain("import http from 'k6/http';");
     expect(config).toContain("function __oauth_oauth()");
-    expect(config).toContain(`h["Authorization"] = 'Bearer ' + t;`);
+    expect(config).toContain(`h['Authorization'] = 'Bearer ' + t;`);
     expect(config).toContain("BASE_URL.replace(/^(https?:\\/\\/[^/]+).*$/i, '$1')");
+    // Fetched again before it expires, not cached forever.
+    expect(config).toContain("expiresIn: Number(body.expires_in) || 0");
+    expect(config).toContain("function __cached(id, fetchFn)");
   });
 
   it("sends cookie api keys as a Cookie header", () => {
     const ir = withAuth({ s: { type: "apiKey", in: "cookie", name: "session" } });
     expect(compileK6(ir).files["config.js"]).toContain(
-      "h[\"Cookie\"] = `session=${__ENV.SESSION || ''}`;",
+      `const v = __env("SESSION"); if (v) __cookie(h, "session", v);`,
     );
+  });
+});
+
+describe("compileK6 — per-operation security", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: test fixture
+  const spec: any = {
+    openapi: "3.0.3",
+    info: { title: "t", version: "1" },
+    security: [{ bearer: [] }],
+    paths: {
+      "/health": {
+        get: { operationId: "health", security: [], responses: { 200: { description: "ok" } } },
+      },
+      "/items": {
+        get: { operationId: "listItems", responses: { 200: { description: "ok" } } },
+      },
+      "/admin": {
+        get: {
+          operationId: "admin",
+          security: [{ key: [] }, { bearer: [], key: [] }],
+          responses: { 200: { description: "ok" } },
+        },
+      },
+      "/maybe": {
+        get: {
+          operationId: "maybe",
+          security: [{}, { bearer: [] }],
+          responses: { 200: { description: "ok" } },
+        },
+      },
+    },
+    components: {
+      securitySchemes: {
+        bearer: { type: "http", scheme: "bearer" },
+        key: { type: "apiKey", in: "header", name: "X-Admin-Key" },
+      },
+    },
+  };
+  const compiled = () => {
+    const ir = inferResourceGraph(fromOpenApi(spec));
+    return { ir, ...compileK6(ir) };
+  };
+  const op = (ir: ReturnType<typeof fromOpenApi>, id: string) =>
+    ir.operations.find((o) => o.id === id)!;
+
+  it("keeps the spec's requirement sets in the IR, with [] for public ops", () => {
+    const ir = fromOpenApi(spec);
+    expect(op(ir, "health").securityRequirements).toEqual([]);
+    expect(op(ir, "listItems").securityRequirements).toEqual([[{ profileId: "bearer" }]]);
+    expect(op(ir, "admin").securityRequirements).toHaveLength(2);
+  });
+
+  it("sends no credentials to public operations", () => {
+    const { ir, auth, files } = compiled();
+    expect(auth.setsFor(op(ir, "health"))).toEqual([]);
+    const flow = files["flow.js"]!;
+    const health = flow.slice(flow.indexOf("— health"), flow.indexOf("— listItems"));
+    expect(health).toContain("const __a = { headers: {}, query: {} };");
+    expect(health).not.toContain("authFor");
+  });
+
+  it("scopes each operation to its own schemes, preferring authenticated options", () => {
+    const { ir, auth } = compiled();
+    expect(auth.setsFor(op(ir, "listItems"))).toEqual([["bearer"]]);
+    expect(auth.setsFor(op(ir, "admin"))).toEqual([["key"], ["bearer", "key"]]);
+    expect(auth.setsFor(op(ir, "maybe"))).toEqual([["bearer"], []]);
+  });
+
+  it("falls back to every scheme when the spec declares no security", () => {
+    const { security: _s, ...noSecurity } = spec;
+    const paths = {
+      "/items": { get: { operationId: "listItems", responses: { 200: { description: "ok" } } } },
+    };
+    const ir = inferResourceGraph(fromOpenApi({ ...noSecurity, paths }));
+    expect(compileK6(ir).auth.setsFor(op(ir, "listItems"))).toEqual([["bearer", "key"]]);
+  });
+
+  it("probes a gated list op in setup() and aborts on 401", () => {
+    const flow = compiled().files["flow.js"]!;
+    expect(flow).toContain('buildUrl("/items", undefined, undefined, a.query)');
+    expect(flow).toContain("exec.test.abort('loadam: auth check failed: GET /items returned 401");
+    expect(flow).toContain("__ENV.LOADAM_PREFLIGHT === '0'");
+  });
+
+  it("retries once with fresh credentials after a 401", () => {
+    const flow = compiled().files["flow.js"]!;
+    expect(flow).toContain(
+      "if (resp.status === 401 && renewAuth(authFor(__sets).ids)) resp = __send(authFor(__sets));",
+    );
+  });
+});
+
+describe("compileK6 — login flows", () => {
+  type Json = Record<string, unknown>;
+  const spec = (
+    responses: Json,
+    schemes: Json = { bearer: { type: "http", scheme: "bearer" } },
+  ): Parameters<typeof fromOpenApi>[0] => ({
+    openapi: "3.0.3",
+    info: { title: "t", version: "1" },
+    ...(Object.keys(schemes).length ? { security: [{ bearer: [] }] } : {}),
+    paths: {
+      "/auth/login": {
+        post: {
+          operationId: "login",
+          security: [],
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: { email: { type: "string" }, password: { type: "string" } },
+                },
+              },
+            },
+          },
+          responses,
+        },
+      },
+      "/auth/logout": {
+        post: { operationId: "logout", responses: { 204: { description: "ok" } } },
+      },
+      "/notes": { get: { operationId: "listNotes", responses: { 200: { description: "ok" } } } },
+    },
+    components: { securitySchemes: schemes },
+  });
+  const tokenResponse = {
+    200: {
+      description: "ok",
+      content: {
+        "application/json": {
+          schema: { type: "object", properties: { access_token: { type: "string" } } },
+        },
+      },
+    },
+  };
+
+  it("logs in per VU for the bearer scheme, keeping login and logout out of the flow", () => {
+    const ir = inferResourceGraph(fromOpenApi(spec(tokenResponse)));
+    const { files, auth } = compileK6(ir);
+    const config = files["config.js"]!;
+    expect(auth.envVars).toEqual(["API_PASS", "API_USER"]);
+    expect(auth.loginOps).toEqual(["login"]);
+    expect(config).toContain("function __login_login()");
+    expect(config).toContain(`"email": __env("API_USER"), "password": __env("API_PASS")`);
+    expect(config).toContain("tags: { name: '__auth' }");
+    expect(config).toContain(`__get(b, "access_token")`);
+    // A fixed API_TOKEN still wins when it is set.
+    expect(config).toContain(
+      `const s = __env("API_TOKEN"); if (s) { h['Authorization'] = 'Bearer ' + s; return; }`,
+    );
+    expect(config).toContain(`const RENEW = {"login":"login","bearer":"login"};`);
+    const flow = files["flow.js"]!;
+    expect(flow).not.toContain('name: "login"');
+    expect(flow).not.toContain('name: "logout"');
+    expect(flow).toContain('name: "listNotes"');
+  });
+
+  it("keeps cookie sessions itself, since k6 empties the jar every iteration", () => {
+    const ir = inferResourceGraph(
+      fromOpenApi(
+        spec(
+          { 204: { description: "ok", headers: { "Set-Cookie": { schema: { type: "string" } } } } },
+          {},
+        ),
+      ),
+    );
+    const config = compileK6(ir).files["config.js"]!;
+    expect(config).toContain("res.cookies[n][0].value");
+    expect(config).toContain("expiresIn: __cookieTtl(res)");
+    expect(config).toContain(`h['Cookie'] = (h['Cookie'] ? h['Cookie'] + '; ' : '') + t;`);
+    expect(config).toContain('const DEFAULT_SETS = [["login"]];');
+  });
+
+  it("renews tokens before they expire, from expires_in or the JWT exp claim", () => {
+    const config = compileK6(inferResourceGraph(fromOpenApi(spec(tokenResponse)))).files[
+      "config.js"
+    ]!;
+    expect(config).toContain(
+      "const exp = got.expiresIn > 0 ? now + got.expiresIn * 1000 : __jwtExp(got.token);",
+    );
+    expect(config).toContain("encoding.b64decode(parts[1], 'rawurl', 's')");
+    expect(config).toContain("Math.min((exp - now) * 0.1, 30000)");
+  });
+
+  it("checks the login in setup() before sending load", () => {
+    const flow = compileK6(inferResourceGraph(fromOpenApi(spec(tokenResponse)))).files["flow.js"]!;
+    expect(flow).toContain("const failed = checkLogins();");
   });
 });
