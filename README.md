@@ -3,7 +3,7 @@
 [![CI](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/loadam)](https://www.npmjs.com/package/loadam)
 [![npm downloads](https://img.shields.io/npm/dm/loadam)](https://www.npmjs.com/package/loadam)
-[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933)](#install)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520.19-339933)](#install)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 > Point loadam at an OpenAPI spec. Get back a working **k6 load test**, a **Schemathesis contract suite**, a **drift check** against your live API, and an **MCP server** for agents. OSS, Apache 2.0.
@@ -26,7 +26,7 @@ That's it. One spec → a load test, a contract suite, a drift check, and an MCP
 
 Both are compiled from the same **Intermediate Representation (IR)** built from your spec.
 
-> **What's new in 0.2.4** — branded HTML report with a per-endpoint sidebar (live p95 + status-code distribution), filter chips (All / Failed / Flaky / Passed), three-tier overall status (`passed` ≥ 99% · `flaky` ≥ 95% · `failed` < 95%), and per-op latency/status sub-metrics emitted by generated k6 scripts. See the [CHANGELOG](CHANGELOG.md#024---2026-05-02) for the full list.
+> **What's new in 0.3.0** — measured accuracy: smoke tests now reach 100% of operations with real IDs on the benchmark (up from 91.8%), and never send made-up IDs. The contract suite is rewritten for Schemathesis 4 with stateful tests that catch use-after-delete, and `loadam contract --run` puts the results in your HTML report. Correct anything loadam infers wrong with `loadam.config.json`. See the [CHANGELOG](CHANGELOG.md#030---2026-12-05) for the full list.
 
 ---
 
@@ -44,7 +44,7 @@ npm i -D loadam && npx loadam <command>
 ```
 
 Once installed globally, all examples below work as `loadam <command>` (no `npx` prefix).
-Requires Node.js 20+. The generated rigs have their own runtime requirements: **k6** for load tests, **Python 3.10+** for contract tests, **Node.js 20+** for the MCP server.
+Requires Node.js 20.19+ (or 22.13+). The generated rigs have their own runtime requirements: **k6** for load tests, **Python 3.10+** for contract tests, **Node.js 20+** for the MCP server.
 
 ## 30-second quickstart
 
@@ -200,7 +200,7 @@ packages/
 
 loadam handles CRUD-style specs end-to-end, including nested resources, wrapped responses, and specs with 100+ operations (PokeAPI's 102 pass the smoke test). Heavy polymorphism (`oneOf`, discriminators) may still need hand edits to the generated files.
 
-|                           | V1                    | V1.1                         |
+|                           | Now (0.3)             | Planned                      |
 | ------------------------- | --------------------- | ---------------------------- |
 | OpenAPI 3.x               | ✅                    |                              |
 | Postman / HAR / curl      | curl only             | Postman + HAR                |
@@ -230,7 +230,7 @@ pnpm bench          # accuracy benchmark (needs k6)
 
 Conventions:
 
-- TypeScript strict + ESM; Node 20+ (the website needs Node 22.23.4+); pnpm 9.15+.
+- TypeScript strict + ESM; Node 20.19+ (the website needs Node 22.23.4+); pnpm 9.15+.
 - Biome for formatting and linting (2-space indent, double quotes). Run `pnpm fix`.
 - Vitest for tests. Every package ships with goldens against the petstore fixture.
 
