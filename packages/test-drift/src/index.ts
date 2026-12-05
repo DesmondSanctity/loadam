@@ -11,3 +11,4 @@ export {
   renderMarkdownReport,
   type RenderReportOptions,
 } from "./report.js";
+export { resolveAuth, resolveTokenUrl, apiKeyEnv, type ResolvedAuth } from "./auth.js";

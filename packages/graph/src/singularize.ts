@@ -68,10 +68,9 @@ function preserveCase(source: string, replacement: string): string {
  *   "v2"          → "V2"  (caller decides whether to drop)
  */
 export function toEntityName(segment: string): string {
-  const singular = singularize(segment);
-  return singular
-    .split(/[-_]/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join("");
+  // Singularize only the last word of a compound: "pokemon-species" → "pokemon-species"
+  // (irregular), "user_groups" → "user_group".
+  const parts = segment.split(/[-_]/).filter(Boolean);
+  if (parts.length > 0) parts[parts.length - 1] = singularize(parts[parts.length - 1]!);
+  return parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()).join("");
 }

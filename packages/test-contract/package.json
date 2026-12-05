@@ -21,9 +21,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@loadam/core": "workspace:*"
+    "@loadam/core": "workspace:*",
+    "yaml": "^2.6.1"
   },
   "devDependencies": {
+    "@loadam/graph": "workspace:*",
     "@types/node": "^22.10.5",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",

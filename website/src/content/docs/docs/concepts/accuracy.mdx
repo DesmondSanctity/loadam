@@ -1,0 +1,74 @@
+---
+title: Accuracy
+description: How well loadam exercises an API, how it's measured, and where it still needs help.
+---
+
+A generated test is only useful if it actually reaches your endpoints. A load test that sends made-up IDs measures how fast your API returns 404, not how fast it does real work. So loadam's accuracy is measured, not assumed, and the measurement lives in the repo under [`bench/`](https://github.com/DesmondSanctity/loadam/tree/main/bench).
+
+## Current results
+
+| What's measured                                       | Result | Target |
+| ----------------------------------------------------- | ------ | ------ |
+| Smoke test: operations that got a 2xx                 | 100%   | 100%   |
+| Smoke test: requests using a made-up path ID          | 0%     | 0%     |
+| Smoke test: bodies pointing at a made-up record       | 0%     | 0%     |
+| Drift check: read endpoints reached with real IDs     | 100%   | 100%   |
+| Drift check: planted mismatches found                 | 100%   | 100%   |
+| Drift check: false findings                           | 0      | 0      |
+| Contract tests: planted bugs found                    | 6 of 6 | all    |
+| Contract tests: false alarms on correct APIs          | 0      | 0      |
+
+## How it's measured
+
+The benchmark builds small reference APIs whose behaviour it fully controls, so it knows the truth about every request loadam sends: whether the ID in the path existed, whether a body pointed at a real record, and what status came back. Each one tests a pattern real specs use:
+
+- flat CRUD with integer IDs;
+- UUIDs in a field named `uuid`, with responses wrapped in `{ data }`;
+- nested paths like `/authors/{authorId}/posts/{postId}`;
+- creates that answer 201 with a `Location` header and no body;
+- foreign keys whose names don't say what they point at, like `buyer`, or `from` and `to`;
+- API keys and OAuth2 client credentials;
+- read-only APIs with string IDs that only appear in list responses.
+
+For contract tests, some reference APIs behave exactly as their spec says, so any finding there is a false alarm. Others have planted bugs: a 500 on an edge-case input, a response that breaks its schema, an undeclared status code, an endpoint that ignores its API key, a record that's still readable after `DELETE`, and a record that 404s right after `POST` created it.
+
+A self-test runs first and proves every reference API is reachable by a careful hand-written client, so a low score always means loadam missed something, never that the benchmark was unfair.
+
+## Real APIs
+
+The benchmark also runs the smoke test (one request per endpoint) and a read-only drift check against three public APIs. It never sends load tests to them, since they're shared services.
+
+| API                   | Smoke test: endpoints with a 2xx | Failures caused by loadam |
+| --------------------- | -------------------------------- | ------------------------- |
+| PokeAPI               | 102 of 102                       | 0                         |
+| FakeRESTApi           | 22 of 27                         | 0                         |
+| Swagger Petstore v3   | 12 of 19                         | 0                         |
+
+Every failure on the last two is the API's own: Petstore v3 answers 500 to `createUser` even with the example body from its own spec and requires a query parameter its spec marks optional, and FakeRESTApi doesn't store what you create, so reading it back returns 404.
+
+## Where loadam needs help
+
+loadam infers how your resources relate from paths, ID fields, and the names and descriptions of body fields (see [Resource graph](/docs/concepts/resource-graph)). It can't infer what the spec doesn't say. If a body field like `from` points at an `Account` and nothing in its name or description says so, tell loadam in `loadam.config.json`:
+
+```json
+{ "refs": { "Transfer.from": "Account", "Transfer.to": "Account" } }
+```
+
+Run `loadam init` to see what it inferred before you generate anything.
+
+Also not handled yet:
+
+- heavy polymorphism (`oneOf`, `discriminator`) may need generated files edited by hand;
+- OAuth2 in the generated MCP server (it works in the k6 test, contract tests, and `loadam diff`);
+- references between separate services.
+
+## Run it yourself
+
+```bash
+pnpm build
+pnpm bench            # smoke + drift, compared with bench/baseline.json
+pnpm bench:contract   # contract tests; needs a Python with Schemathesis 4
+pnpm bench:real       # public APIs; needs network access
+```
+
+`pnpm bench` fails if any headline number gets worse than the saved baseline, so it can gate CI.

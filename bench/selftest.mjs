@@ -1,0 +1,136 @@
+#!/usr/bin/env node
+// Proves the benchmark is fair: a hand-written "ideal client" that threads
+// real IDs must get a 2xx on every smoke-target operation, and the planted
+// drift must actually be observable. If this fails, the benchmark is wrong,
+// not loadam.
+
+import { buildSpec, normalize, operations, startServer } from "./lib/api.mjs";
+import { targets } from "./targets.mjs";
+
+function sampleBody(res, t, ids) {
+  const body = {};
+  for (const [name, f] of Object.entries(res.fields)) {
+    if (f.ref) body[name] = ids[f.ref];
+    else if (f.enum) body[name] = f.enum[0];
+    else if (f.format === "email") body[name] = "a@example.com";
+    else if (f.format === "uri") body[name] = "https://example.com/x";
+    else if (f.type === "string") body[name] = "x";
+    else if (f.type === "integer" || f.type === "number") body[name] = 1;
+  }
+  return body;
+}
+
+async function authHeaders(t, url) {
+  if (t.auth?.scheme === "apiKey") return { [t.auth.name]: t.auth.value };
+  if (t.auth?.scheme === "oauth2") {
+    const r = await fetch(`${url}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: t.auth.clientId,
+        client_secret: t.auth.clientSecret,
+      }),
+    });
+    return { authorization: `Bearer ${(await r.json()).access_token}` };
+  }
+  return {};
+}
+
+async function idealRun(t, url) {
+  const ids = {};
+  const auth = await authHeaders(t, url);
+  // The owner of {p} is the op's own resource, else a parent with that param name.
+  const pathFor = (op) =>
+    op.template.replace(/\{(\w+)\}/g, (_m, p) => {
+      const owner =
+        op.res && op.res.idParam === p ? op.res : t.resources.find((r) => r.idParam === p);
+      return encodeURIComponent(String(ids[owner.name]));
+    });
+  const send = async (method, path, body, contentType = "application/json") => {
+    const r = await fetch(url + path, {
+      method,
+      headers: { ...auth, ...(body !== undefined ? { "content-type": contentType } : {}) },
+      body:
+        body === undefined
+          ? undefined
+          : contentType === "application/json"
+            ? JSON.stringify(body)
+            : body,
+    });
+    const text = await r.text();
+    const isJson = (r.headers.get("content-type") ?? "").includes("json");
+    return {
+      status: r.status,
+      json: text && isJson ? JSON.parse(text) : undefined,
+      location: r.headers.get("location"),
+    };
+  };
+  const call = (op, body) => send(op.method, pathFor(op), body);
+  const unwrap = (res, v) => (res.wrap ? v[res.wrap] : v);
+  const ops = operations(t);
+  const byRes = (res, action) => ops.find((o) => o.res === res && o.action === action);
+
+  for (const res of t.resources) {
+    const list = byRes(res, "list");
+    if (list) {
+      const r = await call(list);
+      if (res.listStyle === "links") {
+        const first = r.json?.results?.[0];
+        if (first) ids[res.name] = first.url.replace(/\/$/, "").split("/").pop();
+      } else {
+        const items = unwrap(res, r.json);
+        if (items?.length) ids[res.name] = items[0][res.idField];
+      }
+    }
+    const create = byRes(res, "create");
+    if (create) {
+      const r = await call(create, sampleBody(res, t, ids));
+      if (res.create === "location")
+        ids[res.name] = decodeURIComponent(r.location.split("/").pop());
+      else ids[res.name] = unwrap(res, r.json)[res.idField];
+    }
+    for (const action of ["read", "update"]) {
+      const op = byRes(res, action);
+      if (op) await call(op, action === "update" ? sampleBody(res, t, ids) : undefined);
+    }
+  }
+  for (const op of ops.filter((o) => o.action === "extra")) {
+    const ex = op.extra.example(ids);
+    await send(ex.method ?? op.method, ex.path, ex.body, ex.contentType);
+  }
+  for (const res of [...t.resources].reverse()) {
+    const del = byRes(res, "delete");
+    if (del) await call(del);
+  }
+}
+
+let failed = false;
+for (const raw of targets) {
+  const t = normalize(raw);
+  buildSpec(t); // must not throw
+  const server = await startServer(t);
+  await idealRun(t, server.url);
+  await server.close();
+  const ops = operations(t);
+  if (t.smoke) {
+    const bad = ops.filter(
+      (o) => !server.log.some((e) => e.op === o.key && e.status >= 200 && e.status < 300),
+    );
+    if (bad.length) {
+      failed = true;
+      console.log(
+        `✗ ${t.name}: ideal client could not get a 2xx on ${bad.map((o) => o.key).join(", ")}`,
+      );
+    } else console.log(`✓ ${t.name}: all ${ops.length} ops reachable with a 2xx`);
+  }
+  if (t.drift) {
+    // Each planted drift op must have been answered by a mutated response.
+    const hit = t.drift.filter((d) => server.log.some((e) => e.op === d.op));
+    if (hit.length !== t.drift.length) {
+      failed = true;
+      console.log(`✗ ${t.name}: planted drift not reachable`);
+    } else console.log(`✓ ${t.name}: all ${t.drift.length} planted drifts reachable`);
+  }
+}
+process.exit(failed ? 1 : 0);

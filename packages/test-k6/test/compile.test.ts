@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { fromOpenApiFile } from "@loadam/core";
+import { fromOpenApi, fromOpenApiFile } from "@loadam/core";
 import { inferResourceGraph } from "@loadam/graph";
 import { describe, expect, it } from "vitest";
 import { compileK6 } from "../src/index.js";
@@ -55,16 +55,35 @@ describe("compileK6 — petstore", () => {
     expect(idx("showPetById")).toBeLessThan(idx("deletePet"));
   });
 
+  it("coerces numeric ids from URLs with a working regex", async () => {
+    const ir = await fromOpenApiFile(PETSTORE);
+    inferResourceGraph(ir);
+    const flow = compileK6(ir).files["flow.js"]!;
+    // Template literals eat single backslashes; the emitted JS must keep them.
+    expect(flow).toContain(String.raw`/^-?\d+(\.\d+)?$/`);
+  });
+
   it("captures created Pet id from createPet response and reuses it", async () => {
     const ir = await fromOpenApiFile(PETSTORE);
     inferResourceGraph(ir);
     const { files } = compileK6(ir);
     const flow = files["flow.js"]!;
-    // After createPet success, push id under state['Pet']
-    expect(flow).toMatch(/state\["Pet"\]\s*=\s*state\["Pet"\]\s*\|\|\s*\[\]/);
-    // pickPathParam threads state into showPetById / deletePet
-    expect(flow).toContain('pickPathParam("showPetById"');
-    expect(flow).toContain('pickPathParam("deletePet"');
+    // createPet stores the new id under state['Pet']; listPets harvests ids as a fallback.
+    expect(flow).toContain('__captureCreated(state, "Pet", resp)');
+    expect(flow).toContain('__captureListed(state, "Pet", resp)');
+    // Path params must carry their resource kind, or state is never consulted.
+    expect(flow).toContain('pickPathParam("showPetById", "petId", state, "Pet", __ITER)');
+    expect(flow).toContain('pickPathParam("deletePet", "petId", state, "Pet", __ITER)');
+    expect(flow).toContain('const ID_FIELDS = {"Pet":{"field":"id","type":"integer"}}');
+  });
+
+  it("runs deletes after every other op, children before parents", async () => {
+    const ir = await fromOpenApiFile(PETSTORE);
+    inferResourceGraph(ir);
+    const { files } = compileK6(ir);
+    const flow = files["flow.js"]!;
+    const calls = [...flow.matchAll(/tags: \{ name: "(\w+)" \}/g)].map((m) => m[1]);
+    expect(calls[calls.length - 1]).toBe("deletePet");
   });
 
   it("emits an apiKey header from petstore auth", async () => {
@@ -106,5 +125,125 @@ describe("compileK6 — petstore", () => {
       load: "k6 run load.js",
     });
     expect(files[".env.example"]).toContain("BASE_URL=");
+  });
+});
+
+describe("compileK6 — query params and body encodings", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: test fixture
+  const spec: any = {
+    openapi: "3.0.3",
+    info: { title: "t", version: "1" },
+    paths: {
+      "/pet/findByStatus": {
+        get: {
+          operationId: "findByStatus",
+          parameters: [
+            {
+              name: "status",
+              in: "query",
+              required: true,
+              schema: { type: "string", enum: ["available", "sold"], default: "available" },
+            },
+          ],
+          responses: { 200: { description: "ok" } },
+        },
+      },
+      "/upload": {
+        post: {
+          operationId: "upload",
+          requestBody: {
+            content: {
+              "application/octet-stream": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          responses: { 200: { description: "ok" } },
+        },
+      },
+      "/form": {
+        post: {
+          operationId: "form",
+          requestBody: {
+            content: {
+              "multipart/form-data": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    file: { type: "string", format: "binary" },
+                    note: { type: "string" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { 200: { description: "ok" } },
+        },
+      },
+    },
+  };
+
+  it("stores required query params one object per sample, so flow.js can send them", async () => {
+    const ir = inferResourceGraph(fromOpenApi(spec));
+    const { fixtures, files } = compileK6(ir);
+    const rows = fixtures.byOperationId.findByStatus?.queryParams;
+    expect(Array.isArray(rows)).toBe(true);
+    expect(rows?.[0]).toEqual({ status: "available" });
+    expect(files["flow.js"]).toContain("pickFixture(\"findByStatus\", 'queryParams', __ITER)");
+  });
+
+  it("sends raw bytes with the declared content type for octet-stream bodies", async () => {
+    const ir = inferResourceGraph(fromOpenApi(spec));
+    const flow = compileK6(ir).files["flow.js"]!;
+    expect(flow).toContain(
+      `http.post(buildUrl("/upload", undefined, undefined), 'loadam test bytes'`,
+    );
+    expect(flow).toContain(`'Content-Type': "application/octet-stream"`);
+  });
+
+  it("sends multipart bodies with file parts and no hand-set content type", async () => {
+    const ir = inferResourceGraph(fromOpenApi(spec));
+    const flow = compileK6(ir).files["flow.js"]!;
+    expect(flow).toMatch(/__multipart\(withRefs\("form".*\["file"\]\)/);
+  });
+
+  it("repeats array query values instead of joining them", async () => {
+    const ir = inferResourceGraph(fromOpenApi(spec));
+    const config = compileK6(ir).files["config.js"]!;
+    expect(config).toContain("const values = Array.isArray(v) ? v : [v];");
+  });
+});
+
+describe("compileK6 — auth", () => {
+  const withAuth = (securitySchemes: unknown) =>
+    inferResourceGraph(
+      fromOpenApi({
+        openapi: "3.0.3",
+        info: { title: "t", version: "1" },
+        paths: { "/x": { get: { operationId: "x", responses: { 200: { description: "ok" } } } } },
+        components: { securitySchemes },
+        // biome-ignore lint/suspicious/noExplicitAny: test fixture
+      } as any),
+    );
+
+  it("fetches and caches an OAuth2 client-credentials token per VU", () => {
+    const ir = withAuth({
+      oauth: {
+        type: "oauth2",
+        flows: { clientCredentials: { tokenUrl: "/oauth/token", scopes: {} } },
+      },
+    });
+    const { files, auth } = compileK6(ir);
+    const config = files["config.js"]!;
+    expect(auth.envVars).toEqual(["OAUTH_CLIENT_ID", "OAUTH_CLIENT_SECRET"]);
+    expect(config).toContain("import http from 'k6/http';");
+    expect(config).toContain("function __oauth_oauth()");
+    expect(config).toContain(`h["Authorization"] = 'Bearer ' + t;`);
+    expect(config).toContain("BASE_URL.replace(/^(https?:\\/\\/[^/]+).*$/i, '$1')");
+  });
+
+  it("sends cookie api keys as a Cookie header", () => {
+    const ir = withAuth({ s: { type: "apiKey", in: "cookie", name: "session" } });
+    expect(compileK6(ir).files["config.js"]).toContain(
+      "h[\"Cookie\"] = `session=${__ENV.SESSION || ''}`;",
+    );
   });
 });

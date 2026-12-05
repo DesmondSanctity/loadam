@@ -1,0 +1,9 @@
+node_modules
+dist
+.astro
+.env
+.env.production
+.vercel
+.netlify
+.wrangler
+.DS_Store

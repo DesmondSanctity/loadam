@@ -38,3 +38,6 @@ examples/demo-out/
 # README/LICENSE copies created by packages/cli prepack
 packages/cli/README.md
 packages/cli/LICENSE
+
+# accuracy benchmark run output
+bench/.out/

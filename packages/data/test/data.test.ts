@@ -93,3 +93,52 @@ describe("fakeFromSchema", () => {
     expect(typeof v.inner.flag).toBe("boolean");
   });
 });
+
+describe("fakeFromSchema — values strict servers accept", () => {
+  it("generates real URLs for format: uri", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const v = fakeFromSchema({ type: "string", format: "uri" }, { seed }) as string;
+      const u = new URL(v);
+      expect(["http:", "https:"]).toContain(u.protocol);
+      expect(u.hostname).toMatch(/^[a-z0-9.-]+$/i);
+    }
+  });
+
+  it("never generates empty arrays", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const v = fakeFromSchema(
+        { type: "array", items: { type: "integer" } },
+        { seed },
+      ) as unknown[];
+      expect(v.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("fakeFromSchema — request samples", () => {
+  const schema = {
+    type: "object",
+    required: ["name"],
+    properties: {
+      id: { type: "integer", example: 10 },
+      name: { type: "string" },
+      createdAt: { type: "string", format: "date-time", readOnly: true },
+    },
+  };
+
+  it("is reproducible for the same seed", () => {
+    const a = fakeFromSchema({ type: "array", items: { type: "integer" } }, { seed: 7 });
+    const b = fakeFromSchema({ type: "array", items: { type: "integer" } }, { seed: 7 });
+    expect(a).toEqual(b);
+  });
+
+  it("fills optional fields when asked and drops readOnly ones from requests", () => {
+    const v = fakeFromSchema(schema, { seed: 1, fillOptionals: true, forRequest: true }) as Record<
+      string,
+      unknown
+    >;
+    expect(v).toHaveProperty("id", 10);
+    expect(v).toHaveProperty("name");
+    expect(v).not.toHaveProperty("createdAt");
+  });
+});

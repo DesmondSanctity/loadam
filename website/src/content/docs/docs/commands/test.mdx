@@ -1,0 +1,82 @@
+---
+title: loadam test
+description: Generate a k6 load test from your OpenAPI spec and run it against your API.
+---
+
+`loadam test <spec>` writes a k6 load test for your API. In a terminal it also asks for any missing credentials and offers to run the test straight away. Every run is saved to the [session archive](/docs/concepts/session-archive), so you can look at it again or turn it into a report later.
+
+## Usage
+
+```bash
+loadam test ./openapi.yaml --target https://api.example.com
+loadam test ./openapi.yaml --mode load --no-interactive
+loadam test ./openapi.yaml --mode skip --json | jq .sessionId
+```
+
+If you've exported `LOADAM_TARGET`, you can leave out `--target`:
+
+```bash
+export LOADAM_TARGET=https://staging.api.example.com
+loadam test ./openapi.yaml
+```
+
+## Flags
+
+| Flag                   | Default           | Description                                                                                  |
+| ---------------------- | ----------------- | -------------------------------------------------------------------------------------------- |
+| `--target <url>`       | env or spec       | Base URL written into `config.js`. Order: `--target`, then `LOADAM_TARGET`, then the spec's first server. |
+| `--mode <m>`           | prompt or `skip`  | What to run after generating: `smoke`, `load`, `both`, or `skip`. In a terminal loadam asks; otherwise it skips. |
+| `-o, --output <dir>`   | `./loadam-out/k6` | Where to write the load test.                                                                |
+| `--fixture-size <n>`   | `10`              | How many sample values to pre-generate for each fixture slot.                                |
+| `--seed <n>`           | `1`               | Seed for fixture generation. The same seed gives the same fixtures.                          |
+| `--no-interactive`     | off               | Never prompt. This also happens on its own when `CI` is set or there's no TTY.               |
+| `--config <path>`      | auto              | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--json`               | off               | Print a single JSON summary to stdout. Implies no prompts. k6's own output goes to stderr.   |
+
+The `BASE_URL` environment variable still overrides the baked-in URL when k6 runs.
+
+## What it writes
+
+```
+loadam-out/k6/
+  smoke.js          - runs each operation once (1 VU, 1 iteration)
+  load.js           - same flow under ramping load, with SLO thresholds
+  flow.js           - the shared flow: parents first, then list → create → read → update → delete
+  config.js         - base URL and auth header wiring
+  fixtures.json     - pre-generated request bodies and path-param values
+  package.json      - npm scripts for `k6 run smoke.js` / `k6 run load.js`
+  .env.example      - every env var your spec's auth needs
+  README.md         - how to run it
+```
+
+The smoke test is a quick check that every endpoint works. The load test ramps up to 10 virtual users and back down over 75 seconds, and fails if p95 latency goes over 1 second or more than 5% of requests fail. These are plain k6 scripts, so you can change the stages and thresholds in `load.js` to fit your API.
+
+## Credentials
+
+If your spec declares security schemes, `loadam test` asks for each env var it needs. Input is masked. Anything already set in your shell is used as is and not asked for. The answers go into `.env` in the output directory with mode `0600`, and keys already in that file are kept. When loadam runs k6, it passes the values from that `.env` along, so you don't need to export them yourself.
+
+With `--no-interactive`, nothing is asked. Set the env vars yourself before you run.
+
+k6 reads credentials from environment variables when it runs. See [Auth profiles](/docs/guides/auth-profiles) for the variable names.
+
+## Per-endpoint metrics
+
+The generated scripts record two extra k6 metrics, tagged with `name` (the operation) and `bucket` (the status-code class):
+
+- `loadam_op_latency`: a Trend of response time for each operation. The report uses it for per-endpoint p95.
+- `loadam_op_status`: a Counter of status-code buckets for each operation.
+
+The [HTML report](/docs/concepts/html-report) uses these to build its endpoint sidebar.
+
+## Exit codes
+
+| Code | Meaning                                                                                       |
+| ---- | --------------------------------------------------------------------------------------------- |
+| 0    | Success. Also returned for `--mode skip`, and when k6 isn't installed (the run is skipped with a message). |
+| 1    | k6 reported failing thresholds, or loadam hit an error (bad spec, invalid `--mode`, and so on). |
+
+## Related
+
+- [`loadam report`](/docs/commands/report): turn the saved run into an HTML report.
+- [Session archive](/docs/concepts/session-archive): how runs are saved.
+- [CI with GitHub Actions](/docs/guides/ci-github-actions): run it in your pipeline.

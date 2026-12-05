@@ -1,68 +1,167 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fromOpenApiFile } from "@loadam/core";
+import { fromOpenApi, fromOpenApiFile } from "@loadam/core";
+import { inferResourceGraph } from "@loadam/graph";
 import { describe, expect, it } from "vitest";
-import { compileContract } from "../src/index.js";
+import { parse } from "yaml";
+import { buildLinks, compileContract } from "../src/index.js";
 
 const PETSTORE = resolve(__dirname, "../../../fixtures/specs/petstore.openapi.yaml");
 
+async function petstore() {
+  const ir = inferResourceGraph(await fromOpenApiFile(PETSTORE));
+  const spec = await readFile(PETSTORE, "utf8");
+  return { ir, spec };
+}
+
 describe("compileContract — petstore", () => {
   it("emits the expected file set", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
+    const { ir, spec } = await petstore();
     const { files } = compileContract(ir, spec);
     expect(Object.keys(files).sort()).toEqual(
       [
         ".env.example",
         "README.md",
         "conftest.py",
+        "loadam_hooks.py",
         "openapi.yaml",
         "pyproject.toml",
+        "schemathesis.toml",
         "test_contract.py",
       ].sort(),
     );
   });
 
-  it("pyproject pins schemathesis + pytest", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
-    const { files } = compileContract(ir, spec);
-    expect(files["pyproject.toml"]).toContain("schemathesis");
-    expect(files["pyproject.toml"]).toContain("pytest");
+  it("pins Schemathesis 4 and uses its loader", async () => {
+    const { ir, spec } = await petstore();
+    const { files } = compileContract(ir, spec, { baseUrl: "http://localhost:4010" });
+    expect(files["pyproject.toml"]).toContain('"schemathesis>=4,<5"');
+    expect(files["conftest.py"]).toContain("schemathesis.openapi.from_path(");
+    expect(files["conftest.py"]).not.toContain("schemathesis.from_path(");
+    expect(files["loadam_hooks.py"]).toContain('os.getenv("BASE_URL", "http://localhost:4010")');
   });
 
-  it("conftest loads the schema from the embedded spec, with BASE_URL override", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
-    const { files } = compileContract(ir, spec, {
-      baseUrl: "http://localhost:4010",
-    });
-    expect(files["conftest.py"]).toContain("schemathesis.from_path");
-    expect(files["conftest.py"]).toContain('"BASE_URL"');
-    expect(files["conftest.py"]).toContain("http://localhost:4010");
-  });
-
-  it("builds an apiKey header in auth_kwargs() for petstore", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
+  it("applies the spec's apiKey through an auth provider", async () => {
+    const { ir, spec } = await petstore();
     const { files, envVars } = compileContract(ir, spec);
-    expect(files["conftest.py"]).toContain("X-API-Key");
+    expect(files["loadam_hooks.py"]).toContain("@schemathesis.auth()");
+    expect(files["loadam_hooks.py"]).toContain(
+      'out["headers"]["X-API-Key"] = os.getenv("X_API_KEY")',
+    );
     expect(envVars).toContain("X_API_KEY");
   });
 
-  it("test_contract.py uses @schema.parametrize and validate_response", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
+  it("runs every check, derandomized", async () => {
+    const { ir, spec } = await petstore();
     const { files } = compileContract(ir, spec, { examples: 50 });
-    expect(files["test_contract.py"]).toContain("@schema.parametrize()");
-    expect(files["test_contract.py"]).toContain("max_examples=50");
-    expect(files["test_contract.py"]).toContain("validate_response");
+    const t = files["test_contract.py"];
+    expect(t).toContain("@schema.parametrize()");
+    expect(t).toContain("max_examples=50");
+    expect(t).toContain("derandomize=True");
+    expect(t).toContain("case.call_and_validate()");
   });
 
-  it("embeds a copy of the spec in the project", async () => {
-    const ir = await fromOpenApiFile(PETSTORE);
-    const spec = await readFile(PETSTORE, "utf8");
-    const { files } = compileContract(ir, spec);
-    expect(files["openapi.yaml"]).toContain("Petstore");
+  it("adds links from the resource graph and a stateful test", async () => {
+    const { ir, spec } = await petstore();
+    const { files, linksAdded } = compileContract(ir, spec);
+    expect(linksAdded).toBeGreaterThan(0);
+    const doc = parse(files["openapi.yaml"] as string);
+    // createPet answers 201 with no body, so the id comes from the list.
+    expect(doc.paths["/pets"].post.responses["201"].links).toBeUndefined();
+    const links = doc.paths["/pets"].get.responses["200"].links;
+    expect(links.loadam_showPetById).toMatchObject({
+      operationId: "showPetById",
+      parameters: { petId: "$response.body#/0/id" },
+    });
+    // DELETE → GET on the same id, so use-after-delete is reachable.
+    const del = doc.paths["/pets/{petId}"].delete.responses["204"].links;
+    expect(del.loadam_showPetById.parameters).toEqual({ petId: "$request.path.petId" });
+    expect(files["test_contract.py"]).toContain("def test_stateful():");
+    expect(files["test_contract.py"]).toContain('"--phases", "stateful"');
+  });
+
+  it("can skip links: spec copied verbatim, no stateful test", async () => {
+    const { ir, spec } = await petstore();
+    const { files, linksAdded } = compileContract(ir, spec, { links: false });
+    expect(linksAdded).toBe(0);
+    expect(files["openapi.yaml"]).toBe(spec.endsWith("\n") ? spec : `${spec}\n`);
+    expect(files["test_contract.py"]).not.toContain("test_stateful");
+  });
+});
+
+// biome-ignore lint/suspicious/noExplicitAny: test fixture
+const refSpec: any = {
+  openapi: "3.0.3",
+  info: { title: "t", version: "1" },
+  paths: {
+    "/customers": {
+      post: {
+        operationId: "createCustomer",
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: { type: "object", properties: { name: { type: "string" } } },
+            },
+          },
+        },
+        responses: {
+          201: {
+            description: "ok",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: { data: { $ref: "#/components/schemas/Customer" } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    "/customers/{customerId}": {
+      get: {
+        operationId: "getCustomer",
+        parameters: [
+          { name: "customerId", in: "path", required: true, schema: { type: "integer" } },
+        ],
+        responses: { 200: { description: "ok" } },
+      },
+    },
+    "/orders": {
+      post: {
+        operationId: "createOrder",
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: { type: "object", properties: { customerId: { type: "integer" } } },
+            },
+          },
+        },
+        responses: { 201: { description: "ok" } },
+      },
+    },
+  },
+  components: {
+    schemas: { Customer: { type: "object", properties: { id: { type: "integer" } } } },
+  },
+};
+
+describe("links and check settings", () => {
+  it("points into a response envelope", () => {
+    const ir = inferResourceGraph(fromOpenApi(structuredClone(refSpec)));
+    const links = buildLinks(ir);
+    expect(links.createCustomer?.["201"]?.loadam_getCustomer?.parameters).toEqual({
+      customerId: "$response.body#/data/id",
+    });
+  });
+
+  it("skips 'valid data rejected' only where bodies reference other resources", () => {
+    const ir = inferResourceGraph(fromOpenApi(structuredClone(refSpec)));
+    const { files } = compileContract(ir, JSON.stringify(refSpec));
+    const toml = files["schemathesis.toml"] as string;
+    expect(toml).toContain('include-name = "POST /orders"');
+    expect(toml).toContain("checks.positive_data_acceptance.enabled = false");
+    expect(toml).not.toContain("POST /customers");
   });
 });

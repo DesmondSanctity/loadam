@@ -17,7 +17,11 @@
     "fix": "biome check --write .",
     "clean": "pnpm -r exec rm -rf dist node_modules .turbo && rm -rf node_modules",
     "demo": "node scripts/build-demo-cast.mjs && npx --yes svg-term-cli --in .github/assets/demo.cast --out .github/assets/demo.svg --window --width 100 --height 30",
-    "prepare": "husky"
+    "prepare": "husky",
+    "bench": "node bench/selftest.mjs && node bench/run.mjs",
+    "bench:baseline": "node bench/selftest.mjs && node bench/run.mjs --save-baseline",
+    "bench:contract": "node bench/contract.mjs",
+    "bench:real": "node bench/real.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

@@ -1,0 +1,356 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   loadam design system
+   Mono + lime. Black and white do the work; lime marks the one thing that
+   matters on screen (the primary action, a passing number, the peak bar).
+   Rules:
+     • 1px hard borders, no soft shadows, no gradients.
+     • Lime is a FILL on light backgrounds (black text on lime) and may be
+       used as TEXT only on dark backgrounds.
+     • Code surfaces follow the page theme; no dark slabs on a light page.
+   ────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* Brand — constant across themes. */
+  --lime: #c6ff3d;
+  --lime-ink: #0a0a0a; /* text on lime */
+  --lime-deep: #5f8a00; /* lime that reads as text on white */
+
+  /* Status. */
+  --ok: #c6ff3d;
+  --warn: #ffb020;
+  --fail: #ff4d2e;
+
+  /* Light theme. */
+  --bg: #ffffff;
+  --bg-2: #f4f4f2;
+  --bg-3: #e9e9e6;
+  --fg: #000000;
+  --fg-2: #4a4a4a;
+  --fg-3: #8a8a8a;
+  --line: #000000;
+  --line-soft: #dcdcd8;
+  --accent-text: var(--lime-deep);
+  --ok-text: #4a7a00;
+  --code-bg: #f4f4f2;
+  --code-fg: #111111;
+  --code-dim: #8a8a8a;
+  --code-key: #000000;
+  --code-str: #4a7a00;
+  --code-fn: #000000;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    monospace;
+
+  --radius: 0px;
+  --container: 1180px;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #000000;
+  --bg-2: #0e0e0e;
+  --bg-3: #1a1a1a;
+  --fg: #ffffff;
+  --fg-2: #b4b4b4;
+  --fg-3: #6e6e6e;
+  --line: #ffffff;
+  --line-soft: #262626;
+  --accent-text: var(--lime);
+  --ok-text: var(--lime);
+  --code-bg: #0b0b0b;
+  --code-fg: #e8e8e8;
+  --code-dim: #6e6e6e;
+  --code-key: #ffffff;
+  --code-str: var(--lime);
+  --code-fn: #ffffff;
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ── Type ─────────────────────────────────────────────────────────────── */
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.02;
+  margin: 0;
+  color: var(--fg);
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(44px, 7.4vw, 96px);
+}
+h2 {
+  font-size: clamp(32px, 4.4vw, 56px);
+}
+h3 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+
+.lede {
+  font-size: clamp(17px, 1.6vw, 20px);
+  line-height: 1.5;
+  color: var(--fg-2);
+  max-width: 34em;
+}
+
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.label::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: var(--lime);
+  outline: 1px solid var(--line);
+}
+
+.hl {
+  background: var(--lime);
+  color: var(--lime-ink);
+  padding: 0 0.12em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* ── Layout ───────────────────────────────────────────────────────────── */
+
+.section {
+  scroll-margin-top: 64px;
+  padding: 112px 0;
+  border-top: 1px solid var(--line);
+}
+.section__head {
+  display: grid;
+  gap: 20px;
+  max-width: 760px;
+  margin-bottom: 56px;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 20px;
+  font-size: 15px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+  transition: transform 100ms ease, box-shadow 100ms ease, background 100ms ease;
+}
+.btn:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 2px 2px 0 var(--line);
+}
+.btn:active {
+  transform: none;
+  box-shadow: none;
+}
+.btn--primary {
+  background: var(--lime);
+  color: var(--lime-ink);
+  border-color: var(--lime-ink);
+}
+:root[data-theme="dark"] .btn--primary {
+  border-color: var(--lime);
+}
+:root[data-theme="dark"] .btn--primary:hover {
+  box-shadow: 2px 2px 0 var(--fg);
+}
+
+/* ── Command line ─────────────────────────────────────────────────────── */
+
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 6px 0 16px;
+  border: 1px solid var(--line);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: var(--code-fg);
+  max-width: 100%;
+}
+.cmd__prompt {
+  color: var(--code-dim);
+  user-select: none;
+}
+.cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.cmd__copy {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-soft);
+  background: var(--bg);
+  color: var(--fg-2);
+  font: 500 12px var(--font-mono);
+  cursor: pointer;
+}
+.cmd__copy:hover {
+  border-color: var(--line);
+  color: var(--fg);
+}
+.cmd__copy[data-copied] {
+  background: var(--lime);
+  color: var(--lime-ink);
+  border-color: var(--lime-ink);
+}
+
+/* ── Code window ──────────────────────────────────────────────────────── */
+
+.window {
+  border: 1px solid var(--line);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+.window__bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--code-dim);
+}
+.window__body {
+  padding: 18px 18px 22px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Syntax-ish tokens, shared by islands. */
+.t-dim {
+  color: var(--code-dim);
+}
+.t-key {
+  color: var(--code-key);
+  font-weight: 600;
+}
+.t-str {
+  color: var(--code-str);
+}
+.t-ok {
+  color: var(--ok-text);
+}
+.t-warn {
+  color: var(--warn);
+}
+.t-fail {
+  color: var(--fail);
+}
+
+/* ── Grid cells (the "spec sheet" look) ───────────────────────────────── */
+
+.cells {
+  display: grid;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+.cells > * {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .section {
+    padding: 72px 0;
+  }
+  .section__head {
+    margin-bottom: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

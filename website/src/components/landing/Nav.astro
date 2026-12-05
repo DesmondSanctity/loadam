@@ -1,0 +1,124 @@
+---
+import Logo from "~/components/brand/Logo.astro";
+---
+
+<nav class="nav">
+  <div class="container nav__inner">
+    <a href="/" class="nav__brand" aria-label="loadam home">
+      <Logo size={24} />
+    </a>
+    <div class="nav__links">
+      <a href="/docs/quick-start">Docs</a>
+      <a href="/docs/reference/cli">CLI</a>
+      <a href="https://github.com/DesmondSanctity/loadam" rel="noopener">GitHub</a>
+      <button
+        type="button"
+        class="nav__theme"
+        aria-label="Toggle dark mode"
+        data-theme-toggle
+      >
+        <svg class="nav__icon nav__icon--sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+        </svg>
+        <svg class="nav__icon nav__icon--moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
+      <a href="/docs/quick-start" class="btn btn--primary nav__cta">Get started</a>
+    </div>
+  </div>
+</nav>
+
+<script is:inline>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector("[data-theme-toggle]");
+    if (!btn) return;
+    function sync() {
+      btn.setAttribute("aria-pressed", root.dataset.theme === "dark" ? "true" : "false");
+    }
+    btn.addEventListener("click", function () {
+      var next = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("starlight-theme", next); } catch (_) {}
+      sync();
+    });
+    window.addEventListener("storage", function (e) {
+      if (e.key === "starlight-theme" && (e.newValue === "dark" || e.newValue === "light")) {
+        root.dataset.theme = e.newValue;
+        sync();
+      }
+    });
+    sync();
+  })();
+</script>
+
+<style>
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .nav__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+  .nav__links {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .nav__links > a:not(.btn) {
+    color: var(--fg-2);
+  }
+  .nav__links > a:not(.btn):hover {
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+    text-decoration-color: var(--lime);
+  }
+  .nav__cta {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .nav__theme {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line-soft);
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .nav__theme:hover {
+    border-color: var(--line);
+  }
+  .nav__icon--moon { display: none; }
+  :global(:root[data-theme="dark"]) .nav__icon--sun { display: none; }
+  :global(:root[data-theme="dark"]) .nav__icon--moon { display: block; }
+
+  .nav__cta {
+    white-space: nowrap;
+  }
+  .nav__brand {
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 640px) {
+    .nav__links { gap: 12px; font-size: 14px; }
+    .nav__cta { padding: 0 12px; }
+    .nav__links > a[href*="reference"],
+    .nav__links > a[href*="github"],
+    .nav__links > a[href="/docs/quick-start"]:not(.btn) { display: none; }
+  }
+</style>

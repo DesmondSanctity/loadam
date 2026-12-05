@@ -18,25 +18,31 @@ export function sequenceForSmoke(ir: IR): Operation[] {
   const seen = new Set<string>();
 
   const orderedKinds = topoSortKinds(ir.resources.kinds, ir.resources.edges);
-
-  for (const kind of orderedKinds) {
-    for (const bucket of ["listOps", "createOps", "readOps", "updateOps", "deleteOps"] as const) {
-      for (const opId of kind[bucket]) {
-        const op = opsById.get(opId);
-        if (op && !seen.has(op.id)) {
-          out.push(op);
-          seen.add(op.id);
-        }
-      }
-    }
-  }
-
-  // Append orphans (action ops, ungrouped) — preserve original spec order.
-  for (const op of ir.operations) {
-    if (!seen.has(op.id)) {
+  const take = (opId: string) => {
+    const op = opsById.get(opId);
+    if (op && !seen.has(op.id)) {
       out.push(op);
       seen.add(op.id);
     }
+  };
+
+  for (const kind of orderedKinds) {
+    for (const bucket of ["listOps", "createOps", "readOps", "updateOps"] as const) {
+      for (const opId of kind[bucket]) take(opId);
+    }
+  }
+
+  // Orphans (action ops like POST /orders/{id}/cancel, ungrouped ops) run
+  // while every entity still exists — preserve original spec order.
+  const deleteIds = new Set(orderedKinds.flatMap((k) => k.deleteOps));
+  for (const op of ir.operations) {
+    if (!deleteIds.has(op.id)) take(op.id);
+  }
+
+  // Deletes last, children before parents, so deleting an Author doesn't
+  // 404 every Post call that follows it.
+  for (const kind of [...orderedKinds].reverse()) {
+    for (const opId of kind.deleteOps) take(opId);
   }
 
   return out;

@@ -105,7 +105,7 @@ export async function writeEnvFile(
   return { path, written, preserved };
 }
 
-async function readEnvFile(path: string): Promise<Record<string, string>> {
+export async function readEnvFile(path: string): Promise<Record<string, string>> {
   try {
     const text = await readFile(path, "utf8");
     const out: Record<string, string> = {};

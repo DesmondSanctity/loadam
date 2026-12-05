@@ -1,0 +1,31 @@
+---
+import Faq from "~/components/landing/Faq.astro";
+import Footer from "~/components/landing/Footer.astro";
+import GetStarted from "~/components/landing/GetStarted.astro";
+import Hero from "~/components/landing/Hero.astro";
+import HowItWorks from "~/components/landing/HowItWorks.astro";
+import Nav from "~/components/landing/Nav.astro";
+import Outputs from "~/components/landing/Outputs.astro";
+import Principles from "~/components/landing/Principles.astro";
+import ReportShowcase from "~/components/landing/ReportShowcase.astro";
+import VsTable from "~/components/landing/VsTable.astro";
+import LandingLayout from "~/layouts/LandingLayout.astro";
+---
+
+<LandingLayout
+  title="loadam · Find the slow endpoint before your users do"
+  description="Point loadam at your OpenAPI spec and get load tests, contract tests, a drift check, and an MCP server for AI agents. Plain code you own. Runs locally, no telemetry. Apache 2.0."
+>
+  <Nav />
+  <main>
+    <Hero />
+    <Outputs />
+    <HowItWorks />
+    <ReportShowcase />
+    <Principles />
+    <VsTable />
+    <GetStarted />
+    <Faq />
+  </main>
+  <Footer />
+</LandingLayout>

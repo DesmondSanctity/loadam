@@ -79,6 +79,20 @@ export async function runShow(id: string, opts: ShowOptions): Promise<void> {
     }
   }
 
+  // List failing contract tests inline for contract runs.
+  if (meta.command === "contract" && meta.artefacts.includes("contract-failures.json")) {
+    try {
+      const failures = JSON.parse(
+        await readFile(join(dir, "contract-failures.json"), "utf8"),
+      ) as Array<{ test: string }>;
+      out.info("");
+      out.info(`──── contract failures (${failures.length}) ────`);
+      for (const f of failures) out.info(`  ✗ ${f.test}`);
+    } catch {
+      // ignore
+    }
+  }
+
   // Print headline k6 metrics inline for test sessions.
   if (meta.command === "test") {
     try {

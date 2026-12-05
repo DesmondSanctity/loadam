@@ -1,0 +1,70 @@
+---
+title: HTML report
+description: What each part of the loadam report shows, and how to get the data back out of it.
+---
+
+`loadam report` turns any saved run into **one self-contained HTML file**. It doesn't pull scripts, styles, or fonts from anywhere, so it opens the same way from a CI artifact, a Slack message, or a file someone copied to you.
+
+## What's on the page
+
+- **Brand row**: the loadam logo, in the same amber-to-red gradient as the CLI banner.
+- **Header**: spec title, target URL, command, start time, duration, and the overall status chip. Buttons let you download the report, download the raw data as JSON, or print.
+- **Summary cards**: p95 latency, request count, request rate, and failure rate for each k6 run.
+- **Endpoint sidebar**: every operation in the spec, colored by status, with its p95 and a bar of status codes (1xx/2xx/3xx/4xx/5xx). Click one to see its details.
+- **Filters**: All, Failed, Flaky, Passed. They use CSS (`:checked ~ sibling`) and need no JavaScript.
+- **Thresholds**: which thresholds passed and which failed. Long lists collapse behind `+N more`.
+- **Drift findings**: the drift report as written, for `loadam diff` runs.
+- **Contract failures**: each failing test with Schemathesis' output, for `loadam contract --run` runs.
+- **Run details**: session ID, spec path, spec SHA-256, IR digest, env var names, and the flags used (secret-looking ones redacted).
+- **Footer**: the loadam version and a link to the repo.
+
+## Overall status
+
+A run isn't just pass or fail. The report puts it in one of three tiers based on pass rate:
+
+| Status    | Pass rate    | What the header says                        |
+| --------- | ------------ | ------------------------------------------- |
+| `passed`  | ≥ 99%        | Green chip.                                 |
+| `flaky`   | 95% to 99%   | Amber chip, "Issues to investigate."        |
+| `failed`  | < 95%        | Red chip, "Why this failed."                |
+
+So a run where most endpoints are fine and a few are slow reads as flaky, not as a flat failure.
+
+## Per-endpoint metrics
+
+The generated k6 scripts record two extra metrics, tagged with `name` and `bucket`:
+
+- `loadam_op_latency`: a Trend of response time per operation. It feeds the sidebar p95.
+- `loadam_op_status`: a Counter of status-code buckets per operation.
+
+k6 only writes tagged sub-metrics to `--summary-export` if a threshold refers to them. So the scripts add placeholder thresholds that always pass. The report reads those metrics and leaves the placeholder thresholds out of its pass and fail counts. The [v0.2.4 changelog entry](https://github.com/DesmondSanctity/loadam/blob/main/CHANGELOG.md#024---2026-05-02) explains the details.
+
+## No external requests
+
+- No `<script src>` pointing at another host.
+- No `<link href>` to external stylesheets or fonts.
+- Charts are inline SVG.
+- The embedded data escapes `</script>`, so a strange flag value can't break out of its tag.
+
+A test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test) checks this.
+
+## Getting the data out
+
+The report embeds its data as JSON, so your own tools can read it without parsing k6 or drift output again:
+
+```html
+<script type="application/json" id="loadam-data">
+  { "meta": {…}, "k6Summaries": {…}, "driftMarkdown": "…", … }
+</script>
+```
+
+```ts
+const data = JSON.parse(document.getElementById("loadam-data")!.textContent!);
+```
+
+The **Data** button in the header downloads the same JSON.
+
+## Related
+
+- [`loadam report`](/docs/commands/report): the command and its flags.
+- [Session archive](/docs/concepts/session-archive): where the report gets its data.

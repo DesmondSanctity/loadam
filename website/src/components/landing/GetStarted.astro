@@ -1,0 +1,112 @@
+---
+const steps = [
+  {
+    label: "Install",
+    cmd: "npm i -g loadam",
+    note: "Needs Node 20 or newer. Or skip this and use npx.",
+  },
+  {
+    label: "Point it at your API",
+    cmd: "export LOADAM_TARGET=https://staging.example.com",
+    note: "Use staging. Load tests are real traffic.",
+  },
+  {
+    label: "Run it",
+    cmd: "loadam test ./openapi.yaml",
+    note: "In a terminal, loadam asks for any tokens your spec needs. In CI, export them first.",
+  },
+  {
+    label: "Open the report",
+    cmd: "loadam report latest --open",
+    note: "One HTML file. Share it however you like.",
+  },
+];
+---
+
+<section class="section get">
+  <div class="container get__grid">
+    <div class="get__head">
+      <span class="label">Get started</span>
+      <h2>Your first run takes about a minute.</h2>
+      <div class="get__actions">
+        <a href="/docs/quick-start" class="btn btn--primary">Read the quick start →</a>
+        <a href="https://github.com/DesmondSanctity/loadam" rel="noopener" class="btn">Star on GitHub</a>
+      </div>
+    </div>
+
+    <ol class="get__steps">
+      {steps.map((s, i) => (
+        <li class="get__step">
+          <div class="get__label">
+            <span class="get__n">{i + 1}</span>
+            {s.label}
+          </div>
+          <div class="cmd">
+            <span class="cmd__prompt">$</span>
+            <code>{s.cmd}</code>
+            <button type="button" class="cmd__copy" data-copy={s.cmd}>Copy</button>
+          </div>
+          <p class="get__note">{s.note}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<style>
+  .get__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 64px;
+  }
+  .get__head {
+    display: grid;
+    align-content: start;
+    gap: 24px;
+  }
+  .get__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .get__steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 28px;
+  }
+  .get__step {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .get__label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-weight: 700;
+  }
+  .get__n {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 1px solid var(--line);
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .get__step:first-child .get__n {
+    background: var(--lime);
+    color: var(--lime-ink);
+    border-color: var(--lime-ink);
+  }
+  .get__note {
+    font-size: 14px;
+    color: var(--fg-3);
+  }
+  @media (max-width: 900px) {
+    .get__grid { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  }
+</style>

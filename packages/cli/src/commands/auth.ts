@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { importCurl } from "@loadam/auth";
+import { importCurl, redactImportedCurl } from "@loadam/auth";
 import type { Command } from "commander";
 import { consola } from "consola";
 import { withFriendlyErrors } from "../util/errors.js";
@@ -7,6 +7,7 @@ import { withFriendlyErrors } from "../util/errors.js";
 interface AuthImportOptions {
   file?: string;
   json: boolean;
+  showSecrets: boolean;
 }
 
 export function registerAuthCommands(program: Command): void {
@@ -19,6 +20,7 @@ export function registerAuthCommands(program: Command): void {
     )
     .option("-f, --file <path>", "read curl command from a file")
     .option("--json", "emit JSON instead of pretty output", false)
+    .option("--show-secrets", "print header values and credentials unredacted", false)
     .argument("[curl...]", "inline curl command")
     .action(withFriendlyErrors(runAuthImport));
 }
@@ -30,7 +32,10 @@ async function runAuthImport(curlArgs: string[], opts: AuthImportOptions): Promi
     process.exit(2);
   }
 
-  const result = importCurl(input);
+  const raw = importCurl(input);
+  // Secrets (Authorization, cookies, -u creds, api-key query params) are
+  // redacted by default so the output is safe to paste or save.
+  const result = opts.showSecrets ? raw : redactImportedCurl(raw);
 
   if (opts.json) {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

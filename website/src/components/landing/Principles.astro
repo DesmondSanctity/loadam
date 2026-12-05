@@ -1,0 +1,61 @@
+---
+const items = [
+  {
+    k: "Nothing leaves your machine",
+    v: "No telemetry, no analytics, no account. loadam only talks to the API you point it at.",
+  },
+  {
+    k: "Secrets stay in env vars",
+    v: "Generated code reads tokens from environment variables. Nothing is hard-coded into your tests.",
+  },
+  {
+    k: "No lock-in",
+    v: "The output is ordinary k6, pytest, and Node code. Stop using loadam and your tests keep working.",
+  },
+  {
+    k: "Free and open source",
+    v: "Apache 2.0. Use it at work, fork it, ship it.",
+  },
+];
+---
+
+<section class="section principles">
+  <div class="container">
+    <div class="section__head">
+      <span class="label">Built to be trusted</span>
+      <h2>Your API, your code, your machine.</h2>
+    </div>
+    <div class="cells principles__grid">
+      {items.map((i) => (
+        <div class="principle">
+          <h3>{i.k}</h3>
+          <p>{i.v}</p>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .principles__grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .principle {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+    padding: 28px 24px 32px;
+  }
+  .principle h3 {
+    font-size: 18px;
+  }
+  .principle p {
+    font-size: 15px;
+  }
+  @media (max-width: 960px) {
+    .principles__grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .principles__grid { grid-template-columns: 1fr; }
+  }
+</style>

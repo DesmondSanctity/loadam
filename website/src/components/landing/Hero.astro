@@ -1,0 +1,96 @@
+---
+import LatencyChart from "~/components/islands/LatencyChart.svelte";
+
+const command = "npx loadam test ./openapi.yaml";
+---
+
+<header class="hero">
+  <div class="container hero__grid">
+    <div class="hero__copy">
+      <span class="label">Open source · Apache 2.0</span>
+      <h1 class="hero__title">
+        Find the <span class="hl">slow&nbsp;endpoint</span> before your users do.
+      </h1>
+      <p class="lede">
+        Point loadam at your OpenAPI spec. You get load tests, contract tests, a check of your
+        live API against the spec, and an MCP server for AI agents. All of it is plain code you
+        can read, change, and commit.
+      </p>
+
+      <div class="cmd hero__cmd">
+        <span class="cmd__prompt">$</span>
+        <code>{command}</code>
+        <button type="button" class="cmd__copy" data-copy={command}>Copy</button>
+      </div>
+
+      <div class="hero__actions">
+        <a href="/docs/quick-start" class="btn btn--primary">Get started →</a>
+        <a href="https://github.com/DesmondSanctity/loadam" rel="noopener" class="btn">
+          View on GitHub
+        </a>
+      </div>
+
+      <p class="hero__meta">OpenAPI 3.x · Node 20+ · Runs locally, no telemetry</p>
+    </div>
+
+    <div class="hero__demo">
+      <LatencyChart client:load />
+    </div>
+  </div>
+</header>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy ?? "");
+        btn.textContent = "Copied";
+        btn.setAttribute("data-copied", "");
+        setTimeout(() => {
+          btn.textContent = "Copy";
+          btn.removeAttribute("data-copied");
+        }, 1400);
+      } catch {}
+    });
+  });
+</script>
+
+<style>
+  .hero {
+    padding: 96px 0 112px;
+  }
+  .hero__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 64px;
+    align-items: center;
+  }
+  .hero__copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .hero__title {
+    font-size: clamp(44px, 5.2vw, 68px);
+    line-height: 1;
+    letter-spacing: -0.045em;
+  }
+  .hero__cmd {
+    max-width: 480px;
+  }
+  .hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .hero__meta {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--fg-3);
+  }
+
+  @media (max-width: 1000px) {
+    .hero { padding: 56px 0 72px; }
+    .hero__grid { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+  }
+</style>

@@ -1,0 +1,39 @@
+---
+const { title, description } = Astro.props as { title: string; description: string };
+import "~/styles/global.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+
+    {/* No-flash theme bootstrap. Uses the same storage key as Starlight so the toggle syncs across landing and docs. Defaults to light regardless of system preference; explicitly persists so Starlight (which reads prefers-color-scheme) also stays in light. */}
+    <script is:inline>
+      (function () {
+        try {
+          var s = localStorage.getItem("starlight-theme");
+          var t = s === "dark" || s === "light" ? s : "light";
+          if (!s) {
+            try { localStorage.setItem("starlight-theme", "light"); } catch (_) {}
+          }
+          document.documentElement.dataset.theme = t;
+        } catch (_) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

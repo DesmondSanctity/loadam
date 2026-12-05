@@ -1,0 +1,74 @@
+---
+title: Session archive
+description: Where loadam saves each run on your machine, what it keeps, and how to use it later.
+---
+
+Every `loadam test`, `loadam contract`, and `loadam diff` run is saved to its own folder under `./loadam-out/sessions/`. The archive stays on your machine. loadam never uploads it anywhere.
+
+## Why it's useful
+
+- **Look back at a run.** Each session keeps the flags, target, IR, and results, so you can see exactly what ran and what happened.
+- **Compare runs.** Check today's p95 against last week's without running the test again.
+- **Report on any run.** `loadam report` turns any session into an HTML file, not just the latest one.
+
+## Layout
+
+```
+./loadam-out/sessions/
+  2026-07-01T12-15-00-smoke-swagger-petstore/
+    meta.json                    command, target, flags, exit code, thresholds, summary
+    ir.json                      the IR used for this run
+    k6-smoke-summary.json        test runs
+    k6-load-summary.json         test runs
+    drift.md                     diff runs
+    findings.json                diff runs
+  .gitignore                     written automatically; keeps sessions out of git
+```
+
+Contract runs only generate the test suite, they don't run it, so their sessions contain just `meta.json` and `ir.json`.
+
+`test` and `contract` put `sessions/` next to their output folder, so it ends up in `./loadam-out/` with the default `-o`. `diff` always uses `./loadam-out/`.
+
+## Session IDs
+
+A session ID is the start time (UTC) followed by a short label for the run, for example `2026-07-01T12-15-00-smoke-swagger-petstore`. Like git hashes, you can refer to a session by any prefix that matches only one:
+
+```bash
+loadam show 2026-07-01T12-15     # unambiguous prefix
+loadam show latest               # newest session
+loadam report 2026-07-01 --open  # any unambiguous prefix
+```
+
+## Fingerprints
+
+Each session's `meta.json` records:
+
+- **`spec.sha256`**: a hash of the raw spec file.
+- **`irDigest`**: a SHA-256 of the IR JSON loadam built from it.
+- **`schemaVersion`**: the version of the `meta.json` format.
+
+If two sessions have the same `spec.sha256` and `irDigest`, they ran against the same spec and loadam understood it the same way. That's a quick way to check you're comparing like with like.
+
+## Redaction
+
+Before flags are written to `meta.json`, any flag whose name matches `/(token|secret|password|pass|key|credential|auth)/i` has its value replaced with `[redacted]`. loadam never copies `.env` files into a session.
+
+The `.gitignore` in `sessions/` ignores everything in the folder, as a second line of defence against committing something sensitive.
+
+## Manage the archive
+
+```bash
+loadam history                       # list
+loadam show latest                   # inspect one
+loadam clean --older-than 7d --yes   # prune
+```
+
+## Using sessions in CI
+
+Each session folder has everything loadam needs to read it. Upload `loadam-out/sessions/` as a CI artifact, and a later job can run `loadam report` or `loadam show --json` on it. Pass `--root` if you put it somewhere other than `./loadam-out`.
+
+## Related
+
+- [`loadam history`](/docs/commands/history): list, inspect, and delete sessions.
+- [`loadam report`](/docs/commands/report): turn a session into HTML.
+- [CI with GitHub Actions](/docs/guides/ci-github-actions): a working CI setup.

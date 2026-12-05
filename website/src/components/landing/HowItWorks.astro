@@ -1,0 +1,69 @@
+---
+const steps = [
+  {
+    n: "01",
+    title: "It reads your spec",
+    body: "Give loadam an OpenAPI 3.x file in YAML or JSON. It follows every $ref and picks up your endpoints, parameters, schemas, and auth.",
+  },
+  {
+    n: "02",
+    title: "It works out how your data connects",
+    body: "If an order needs a pet, loadam creates the pet first and passes its id along. You don't write any setup code. If it guesses a link wrong, one line in loadam.config.json fixes it.",
+  },
+  {
+    n: "03",
+    title: "It writes code you own",
+    body: "Everything goes into loadam-out/. Open it, change it, commit it. When the spec changes, run it again and review the diff.",
+  },
+];
+---
+
+<section class="section how">
+  <div class="container">
+    <div class="section__head">
+      <span class="label">How it works</span>
+      <h2>You bring the spec. loadam writes the tests.</h2>
+    </div>
+
+    <ol class="cells how__steps">
+      {steps.map((s) => (
+        <li class="how__step">
+          <span class="how__n">{s.n}</span>
+          <h3>{s.title}</h3>
+          <p>{s.body}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<style>
+  .how__steps {
+    grid-template-columns: repeat(3, 1fr);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .how__step {
+    display: grid;
+    align-content: start;
+    gap: 14px;
+    padding: 32px 28px 36px;
+  }
+  .how__step:hover {
+    background: var(--bg-2);
+  }
+  .how__n {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    width: fit-content;
+    padding: 2px 8px;
+    background: var(--lime);
+    color: var(--lime-ink);
+    border: 1px solid var(--lime-ink);
+    margin-bottom: 20px;
+  }
+  @media (max-width: 860px) {
+    .how__steps { grid-template-columns: 1fr; }
+  }
+</style>

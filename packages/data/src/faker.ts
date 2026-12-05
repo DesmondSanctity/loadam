@@ -20,10 +20,21 @@ function configureJsf(): void {
     useExamplesValue: true,
     useDefaultValue: true,
     fillProperties: false,
+    // An empty array is valid JSON Schema but most APIs reject it ("no items provided").
+    minItems: 1,
   });
   // hook faker as a backing source for "format" and "faker" keywords
   // biome-ignore lint/suspicious/noExplicitAny: jsf typings are loose
   (jsf as any).extend("faker", () => faker);
+
+  // jsf's own uri generator emits strings like "https://Abc.xyz,yE+G," that
+  // strict servers (.NET's System.Uri, pydantic's HttpUrl) reject.
+  const url = () => faker.internet.url({ appendSlash: false });
+  jsf.format("uri", url);
+  jsf.format("url", url);
+  jsf.format("uri-reference", url);
+  jsf.format("iri", url);
+  jsf.format("hostname", () => faker.internet.domainName());
 }
 
 export interface FakeOptions {
@@ -31,8 +42,46 @@ export interface FakeOptions {
   registry?: ResourceRegistry;
   /** Resolve a $ref string to its inline JSON Schema. */
   resolveRef?: (ref: string) => unknown;
-  /** Deterministic seed (per-call). */
+  /** Deterministic seed (per-call). Seeds both faker and json-schema-faker. */
   seed?: number;
+  /**
+   * Fill every optional property. Many APIs treat "optional" fields as
+   * required in practice (Swagger Petstore 500s without `id`), so the first
+   * sample — the one a smoke test sends — should be the complete example.
+   */
+  fillOptionals?: boolean;
+  /** Generating a request body: drop `readOnly` properties (servers often reject them). */
+  forRequest?: boolean;
+}
+
+/** Small seeded PRNG (mulberry32) so json-schema-faker output is reproducible. */
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Remove `readOnly: true` properties (and their `required` entries), recursively. */
+function stripReadOnly(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(stripReadOnly);
+  if (!node || typeof node !== "object") return node;
+  const obj = { ...(node as Record<string, unknown>) };
+  const props = obj.properties as Record<string, { readOnly?: boolean }> | undefined;
+  if (props && typeof props === "object") {
+    const kept: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(props)) if (!v?.readOnly) kept[k] = stripReadOnly(v);
+    obj.properties = kept;
+    if (Array.isArray(obj.required)) obj.required = obj.required.filter((r) => r in kept);
+  }
+  for (const key of ["items", "allOf", "anyOf", "oneOf", "additionalProperties"]) {
+    if (obj[key] && typeof obj[key] === "object") obj[key] = stripReadOnly(obj[key]);
+  }
+  return obj;
 }
 
 /**
@@ -44,9 +93,13 @@ export function fakeFromSchema(schema: unknown, opts: FakeOptions = {}): unknown
   if (opts.seed !== undefined) {
     faker.seed(opts.seed);
   }
+  jsf.option({
+    alwaysFakeOptionals: !!opts.fillOptionals,
+    random: opts.seed !== undefined ? seededRandom(opts.seed) : Math.random,
+  });
 
-  const expanded = expandRefs(schema, opts.resolveRef ?? (() => undefined), new Set());
-  // We re-expand inside the registry-aware override below as well.
+  let expanded = expandRefs(schema, opts.resolveRef ?? (() => undefined), new Set());
+  if (opts.forRequest) expanded = stripReadOnly(expanded);
 
   const generated = jsf.generate(expanded as never);
   return overlayRegistry(generated, schema, opts);

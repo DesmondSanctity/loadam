@@ -133,3 +133,34 @@ describe("drift — pure differ on petstore", () => {
     expect(md).toContain("mutating POST skipped");
   });
 });
+
+describe("drift — media-type parameters", () => {
+  it("matches application/json against a spec entry of application/json; v=1.0", async () => {
+    const { fromOpenApi } = await import("@loadam/core");
+    const ir = fromOpenApi({
+      openapi: "3.0.3",
+      info: { title: "t", version: "1" },
+      paths: {
+        "/things": {
+          get: {
+            operationId: "listThings",
+            responses: {
+              200: {
+                description: "ok",
+                content: { "application/json; v=1.0": { schema: { type: "array" } } },
+              },
+            },
+          },
+        },
+      },
+      // biome-ignore lint/suspicious/noExplicitAny: test fixture
+    } as any);
+    const findings = compareProbes({
+      ir,
+      probes: [
+        { operationId: "listThings", status: 200, contentType: "application/json", body: [] },
+      ],
+    });
+    expect(findings).toHaveLength(0);
+  });
+});

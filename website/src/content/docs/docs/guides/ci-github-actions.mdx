@@ -1,0 +1,153 @@
+---
+title: CI with GitHub Actions
+description: Run a smoke test on every pull request and a load test every night with GitHub Actions.
+---
+
+This guide gives you a simple setup you can copy: a smoke test on every pull request, a nightly load test, and optional contract tests and drift checks. Save the first workflow as `.github/workflows/loadam.yml`, set a `LOADAM_TARGET` repository variable (and an `API_TOKEN` secret if your API needs one), and it's ready to run.
+
+## Smoke test on every PR
+
+```yaml
+name: loadam smoke
+on:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install k6
+        run: |
+          sudo gpg -k
+          sudo gpg --no-default-keyring --keyring /usr/share/keyrings/k6-archive-keyring.gpg \
+            --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+            | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update && sudo apt-get install -y k6
+
+      - name: Run loadam
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          npx loadam test ./openapi.yaml --no-interactive --mode smoke
+          npx loadam show latest --json > result.json
+
+      - name: Render HTML report
+        if: always()
+        run: npx loadam report latest -o report.html
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: loadam-report-${{ github.run_id }}
+          path: |
+            report.html
+            loadam-out/sessions/
+          retention-days: 14
+```
+
+`loadam test` exits with code 1 when a k6 threshold fails, which fails the job. The report and session files are uploaded either way, so you can see what went wrong.
+
+The `cache: npm` line expects a `package-lock.json` in the repo. Remove it if you don't have one.
+
+## Nightly load test
+
+```yaml
+name: loadam load (nightly)
+on:
+  schedule:
+    - cron: "0 3 * * *"   # 03:00 UTC daily
+  workflow_dispatch:
+
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      # …install k6 as above…
+
+      - name: Load test
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: npx loadam test ./openapi.yaml --no-interactive --mode load
+
+      - name: Report
+        if: always()
+        run: npx loadam report latest -o report.html
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loadam-load-${{ github.run_id }}
+          path: report.html
+```
+
+The generated `load.js` ramps up to 10 virtual users over 75 seconds. For a heavier nightly run, change the `stages` in `load.js`, commit it, and run it with `k6 run` instead of regenerating it each time.
+
+## Contract tests
+
+Add these steps to a job to generate and run the Schemathesis suite:
+
+```yaml
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+
+      - name: Generate + run Schemathesis
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+        run: |
+          pip install "schemathesis>=4,<5" pytest python-dotenv
+          npx loadam contract ./openapi.yaml --run
+
+      - name: Report
+        if: always()
+        run: npx loadam report latest -o contract-report.html
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: contract-${{ github.run_id }}
+          path: |
+            contract-report.html
+            loadam-out/sessions/*/contract-junit.xml
+```
+
+`loadam contract --run` exits with code 1 when any contract test fails. Point it at a disposable environment: the suite sends writes with generated data.
+
+## Drift checks
+
+Run `loadam diff` on a schedule and fail the job when it finds an `error`-level mismatch. `--fail-on never` stops loadam from exiting early, so the script can write the report before it fails the job.
+
+```yaml
+      - name: Drift check
+        env:
+          LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
+        run: |
+          npx loadam diff ./openapi.yaml --fail-on never --json > drift.json
+          errors=$(jq '.counts.error' drift.json)
+          if [ "$errors" -gt 0 ]; then
+            echo "::error::$errors drift errors detected"
+            npx loadam report latest -o drift-report.html
+            exit 1
+          fi
+```
+
+If you don't need the report, `npx loadam diff ./openapi.yaml` on its own is enough. It exits with code 1 when there are errors.
+
+## Related
+
+- [`loadam test`](/docs/commands/test): all the flags.
+- [Session archive](/docs/concepts/session-archive): what's in the folder you upload.

@@ -59,7 +59,10 @@ function applyProfile(
       const env = p.valueEnv ?? `${p.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
       if (p.in === "header") headers[p.name] = `\${${env}}`;
       else if (p.in === "query") query[p.name] = `\${${env}}`;
-      else notes.push(`Cookie-based apiKey "${p.name}" requires manual handling.`);
+      else {
+        const prev = headers.Cookie ? `${headers.Cookie}; ` : "";
+        headers.Cookie = `${prev}${p.name}=\${${env}}`;
+      }
       envVars.add(env);
       return;
     }
@@ -75,10 +78,12 @@ function applyProfile(
     }
     case "oauth2_cc": {
       notes.push(
-        `OAuth2 client-credentials profile "${p.id}" detected — V1 emits stubs only; populate \`${p.clientIdEnv}\`/\`${p.clientSecretEnv}\` and supply your own token endpoint call.`,
+        `OAuth2 client credentials ("${p.id}"): each VU fetches a token from ${p.tokenUrl} using \`${p.clientIdEnv}\`/\`${p.clientSecretEnv}\` and reuses it.`,
       );
       envVars.add(p.clientIdEnv);
       envVars.add(p.clientSecretEnv);
+      // Marker — config.js fetches and caches the token at runtime.
+      headers.Authorization = `__OAUTH2__:${p.id}`;
       return;
     }
     case "custom":

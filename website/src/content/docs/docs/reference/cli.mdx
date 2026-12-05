@@ -1,0 +1,95 @@
+---
+title: CLI reference
+description: Every loadam command, flag, environment variable, and exit code on one page.
+---
+
+Run `loadam <command> --help` for built-in help on any command. Most commands also take `--json`, which prints a single JSON object to stdout so you can pipe it into `jq`.
+
+## Commands
+
+| Command                        | What it does                                                        |
+| ------------------------------ | ------------------------------------------------------------------- |
+| [`init`](/docs/commands/init)     | Parse the spec, write `loadam.ir.json`, and print the resource graph. |
+| [`test`](/docs/commands/test)     | Generate a k6 load test, optionally run smoke and load tests, and save the session. |
+| [`contract`](/docs/commands/contract) | Generate a Schemathesis pytest project, and run it with `--run`. |
+| [`mcp`](/docs/commands/mcp)       | Generate an MCP server (stdio and HTTP).                         |
+| [`diff`](/docs/commands/diff)     | Call a live API and report where it differs from the spec.       |
+| [`history`](/docs/commands/history) | List saved sessions.                                           |
+| [`show <id>`](/docs/commands/history) | Show one session's details and results.                      |
+| [`report [id]`](/docs/commands/report) | Turn a session into a single HTML file.                     |
+| [`clean`](/docs/commands/history) | Delete old sessions (dry run unless you pass `--yes`).           |
+| `auth import [curl...]`        | Work out an auth profile from a curl command.                       |
+| `update`                       | Check npm for a newer version of loadam.                            |
+| `completion <shell>`           | Print a bash, zsh, or fish completion script.                       |
+
+## Common flags
+
+| Flag                | Applies to                                        | Description                                                  |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `-v, --version`     | `loadam`                                          | Print the loadam version and exit.                           |
+| `-h, --help`        | every command                                     | Print help for the command.                                  |
+| `--json`            | every command except `completion`                 | Print a single JSON object to stdout.                        |
+| `-o, --output`      | `init`, `test`, `contract`, `mcp`, `diff`, `report` | Where to write the output.                                 |
+| `--target <url>`    | `test`, `contract`, `mcp`, `diff`                 | Base URL of the API. Falls back to `LOADAM_TARGET`.          |
+| `--config <path>`   | `init`, `test`, `contract`, `mcp`, `diff`         | A `loadam.config.json` with [resource graph corrections](/docs/concepts/resource-graph#correct-it). |
+| `--root <dir>`      | `history`, `show`, `report`, `clean`              | Where the session archive lives. Default `./loadam-out`.     |
+| `--no-interactive`  | `test`                                            | Never prompt. Also happens on its own when `CI` is set or there's no TTY. |
+
+## Environment variables
+
+| Variable          | Effect                                                                    |
+| ----------------- | ------------------------------------------------------------------------- |
+| `LOADAM_TARGET`   | Used as `--target` when you don't pass the flag. The flag wins if both are set. |
+| `CI`              | When set (to anything except `false`), `loadam test` doesn't prompt.     |
+| `NO_COLOR`        | Turns off color in CLI output.                                            |
+| `LOADAM_PYTHON`   | The Python `loadam contract --run` uses, unless you pass `--python`.      |
+| `BASE_URL`        | Read by the generated k6 test, contract tests, and MCP server at runtime. Overrides the URL baked in at generation time. |
+
+## Exit codes
+
+| Code | Meaning                                                                         |
+| ---- | ------------------------------------------------------------------------------- |
+| 0    | Success.                                                                        |
+| 1    | Something failed: k6 thresholds, contract tests (with `--run`), drift findings at the `--fail-on` level, or an error such as a missing file, a spec that won't parse, or a bad flag value. |
+| 2    | `auth import` got no curl command.                                              |
+
+If k6 isn't installed, `loadam test` still generates the files, prints install instructions, skips the run, and exits with 0.
+
+## <span id="auth-import">`loadam auth import [curl...]`</span>
+
+Works out an [auth profile](/docs/guides/auth-profiles) from a curl command. Pass the command as an argument, with `-f, --file <path>`, or on stdin.
+
+```bash
+loadam auth import 'curl https://api.example.com/pets -H "Authorization: Bearer sk-…"'
+loadam auth import 'curl https://api.example.com/x -H "X-Api-Key: …"' --json
+```
+
+| Flag              | What it does                                                        |
+| ----------------- | ------------------------------------------------------------------- |
+| `-f, --file <path>` | Read the curl command from a file.                                |
+| `--json`          | Print the full parse result as JSON. Secrets are redacted.          |
+| `--show-secrets`  | Print header values and credentials as they are. Use with care.     |
+
+## `loadam completion <shell>`
+
+Prints a completion script for `bash`, `zsh`, or `fish`.
+
+```bash
+loadam completion bash > ~/.loadam-completion.bash
+loadam completion zsh  > "${fpath[1]}/_loadam"
+loadam completion fish > ~/.config/fish/completions/loadam.fish
+```
+
+## `loadam update`
+
+Checks the npm registry for a newer version and tells you if there is one. It times out after 3 seconds and sends nothing about you or your project.
+
+```bash
+loadam update
+loadam update --json | jq .latest
+```
+
+## Related
+
+- [Quick start](/docs/quick-start): a short tour of the main commands.
+- Each command has its own page under **Commands** in the sidebar.

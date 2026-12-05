@@ -1,0 +1,79 @@
+---
+title: loadam report
+description: Turn a saved run into a single HTML file you can open, attach to CI, or share.
+---
+
+`loadam report [id]` turns any saved run into **one self-contained HTML file**. It doesn't load anything from a CDN and doesn't need a server, so you can attach it to a CI job, send it in Slack, or open it offline.
+
+If you leave out the ID, it uses the latest run.
+
+## Usage
+
+```bash
+loadam report latest --open
+loadam report 2026-07-01T12 -o ./report.html
+loadam report latest --json | jq .path
+```
+
+The ID can be a full session ID, any prefix that matches only one session, or `latest`.
+
+## Flags
+
+| Flag                   | Default                      | Description                                             |
+| ---------------------- | ---------------------------- | ------------------------------------------------------- |
+| `--open`               | off                          | Open the report in your default browser after writing it. |
+| `-o, --output <path>`  | `<session dir>/report.html`  | Where to write the file.                                |
+| `--root <dir>`         | `./loadam-out`               | The directory that holds `sessions/`.                   |
+| `--json`               | off                          | Print the session ID, output path, and file size as JSON. |
+
+## What's in it
+
+- **Header**: spec title, target URL, command, start time, duration, and an overall status chip. Buttons to download the report or its raw data, or print it.
+- **Summary cards**: p95 latency, request count, request rate, and failure rate for each k6 run.
+- **Endpoint sidebar**: every operation in the spec with a colored status dot, its p95, and a bar of status codes (1xx to 5xx).
+- **Filters**: All, Failed, Flaky, Passed. These are plain CSS and work without JavaScript.
+- **Thresholds**: which passed and which failed. Long lists collapse behind `+N more`.
+- **Drift findings**: the drift report as written, for `loadam diff` runs.
+- **Contract failures**: each failing test with Schemathesis' output, for `loadam contract --run` runs. The status chip shows how many tests passed.
+- **Run details**: session ID, spec path, spec SHA-256, IR digest, env var names, and the flags used (secret-looking ones redacted).
+- **Footer**: the loadam version and a link to the repo.
+
+See [HTML report](/docs/concepts/html-report) for how to read each part.
+
+## Overall status
+
+| Status    | Pass rate    | Chip color                        |
+| --------- | ------------ | --------------------------------- |
+| `passed`  | ≥ 99%        | Green                             |
+| `flaky`   | 95% to 99%   | Amber                             |
+| `failed`  | < 95%        | Red                               |
+
+## No external requests
+
+- No `<script src>` pointing at another host.
+- No `<link>` to external stylesheets or fonts.
+- Charts are inline SVG.
+- The run data is embedded as `<script type="application/json" id="loadam-data">`, so other tools can read it straight from the file.
+
+A test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test) checks this on every build.
+
+## Use it from code
+
+```ts
+import { renderReport } from "@loadam/report";
+
+const html = renderReport({
+  meta,               // session meta.json
+  k6Summaries,        // parsed k6 summary JSON
+  driftMarkdown,      // drift.md contents
+  contractFailures,   // [{ test, message }] — what `contract --run` saves
+  loadamVersion: "0.2.4",
+});
+```
+
+`renderReport` is a pure function. It does no file or network I/O, it just returns the HTML string. It also accepts `operations` (from `ir.json`) to fill the endpoint sidebar. See [packages/report/src](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/src).
+
+## Related
+
+- [HTML report](/docs/concepts/html-report): what each section means.
+- [`loadam test`](/docs/commands/test): where most report data comes from.

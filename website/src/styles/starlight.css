@@ -1,0 +1,221 @@
+/* loadam docs theme: mono + lime, matching the landing page.
+   Starlight's grey scale is remapped to pure neutrals, the accent to lime,
+   and rounded/soft chrome is squared off with hard 1px borders. */
+
+:root {
+  --sl-font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --sl-font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --lime: #c6ff3d;
+  --lime-ink: #0a0a0a;
+  --sl-nav-height: 4rem;
+}
+
+/* Dark (Starlight's default palette slot). */
+:root {
+  --sl-color-accent-low: #1d2608;
+  --sl-color-accent: #c6ff3d;
+  --sl-color-accent-high: #e4ff9e;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #ededed;
+  --sl-color-gray-2: #c4c4c4;
+  --sl-color-gray-3: #8f8f8f;
+  --sl-color-gray-4: #5c5c5c;
+  --sl-color-gray-5: #2b2b2b;
+  --sl-color-gray-6: #141414;
+  --sl-color-black: #000000;
+  --sl-color-text-accent: #c6ff3d;
+  --sl-color-bg-nav: #000000;
+  --sl-color-bg-sidebar: #000000;
+  --sl-color-hairline: #2b2b2b;
+  --sl-color-hairline-light: #2b2b2b;
+  --sl-color-hairline-shade: #ffffff;
+  --lm-line: #ffffff;
+}
+
+:root[data-theme="light"] {
+  --sl-color-accent-low: #efffc4;
+  --sl-color-accent: #5f8a00;
+  --sl-color-accent-high: #2c4100;
+  --sl-color-white: #000000;
+  --sl-color-gray-1: #111111;
+  --sl-color-gray-2: #333333;
+  --sl-color-gray-3: #5c5c5c;
+  --sl-color-gray-4: #8f8f8f;
+  --sl-color-gray-5: #dcdcd8;
+  --sl-color-gray-6: #f4f4f2;
+  --sl-color-gray-7: #fafaf9;
+  --sl-color-black: #ffffff;
+  --sl-color-text-accent: #3e5c00;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-hairline: #dcdcd8;
+  --sl-color-hairline-light: #dcdcd8;
+  --sl-color-hairline-shade: #000000;
+  --lm-line: #000000;
+}
+
+::selection {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
+/* Header: hard bottom rule, bold wordmark. */
+.header {
+  border-bottom: 1px solid var(--lm-line) !important;
+}
+.site-title {
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  font-size: 1.25rem;
+  color: var(--sl-color-white);
+}
+.site-title img {
+  height: 1.5rem;
+  width: auto;
+}
+
+/* Sidebar: current page gets a lime block, not a tinted pill. */
+.sidebar-pane {
+  border-inline-end: 1px solid var(--lm-line) !important;
+}
+nav.sidebar a {
+  border-radius: 0;
+}
+nav.sidebar a[aria-current="page"],
+nav.sidebar a[aria-current="page"]:hover,
+nav.sidebar a[aria-current="page"]:focus {
+  background: var(--lime);
+  color: var(--lime-ink);
+  font-weight: 700;
+}
+nav.sidebar .group-label .large {
+  font-family: var(--sl-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
+}
+
+/* Headings match the landing page weight and tracking. */
+.sl-markdown-content :is(h1, h2, h3, h4),
+h1#_top {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+h1#_top {
+  font-size: clamp(2.25rem, 4vw, 3rem);
+  line-height: 1.05;
+}
+
+/* Links: underline in lime. */
+.sl-markdown-content a:not(.not-content *):not(:where(.sl-link-card, .sl-link-button)) {
+  color: var(--sl-color-white);
+  text-decoration: underline;
+  text-decoration-color: var(--lime);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.sl-markdown-content a:not(.not-content *):hover {
+  background: var(--lime);
+  color: var(--lime-ink);
+}
+
+/* Inline code. */
+.sl-markdown-content :not(pre) > code {
+  border: 1px solid var(--sl-color-hairline);
+  background: var(--sl-color-gray-6);
+  border-radius: 0;
+  padding: 0.1em 0.35em;
+}
+
+/* Code blocks (Expressive Code): square, hard border. */
+.expressive-code {
+  --ec-brdRad: 0px;
+  --ec-frm-edActTabIndBtmCol: var(--lime);
+  --ec-frm-edActTabIndTopCol: transparent;
+}
+.expressive-code .frame {
+  border: 1px solid var(--lm-line);
+  box-shadow: none !important;
+}
+.expressive-code .frame pre {
+  border: 0 !important;
+}
+
+/* Asides: square with a thick left rule. */
+.starlight-aside {
+  border-radius: 0;
+  border-inline-start-width: 4px;
+}
+.starlight-aside--tip {
+  --sl-color-asides-border: var(--lime);
+}
+
+/* Tabs. */
+starlight-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--lime);
+  color: var(--sl-color-white);
+}
+
+/* Cards, link buttons, pagination: square and bordered. */
+.card,
+.sl-link-card,
+.pagination-links a {
+  border-radius: 0 !important;
+  border: 1px solid var(--lm-line) !important;
+  box-shadow: none !important;
+}
+.pagination-links a:hover,
+.sl-link-card:hover {
+  background: var(--lime) !important;
+  color: var(--lime-ink) !important;
+}
+.pagination-links a:hover *,
+.sl-link-card:hover * {
+  color: var(--lime-ink) !important;
+}
+.sl-link-button {
+  border-radius: 0 !important;
+}
+.sl-link-button.primary {
+  background: var(--lime) !important;
+  border-color: var(--lime-ink) !important;
+  color: var(--lime-ink) !important;
+}
+
+/* Tables. */
+.sl-markdown-content table {
+  border: 1px solid var(--lm-line);
+}
+.sl-markdown-content :is(th, td),
+.sl-markdown-content :is(th, td):first-child,
+.sl-markdown-content :is(th, td):last-child {
+  border-color: var(--sl-color-hairline);
+  padding: 0.6rem 0.9rem;
+}
+/* Keep flags and commands on one line; the table scrolls instead. */
+.sl-markdown-content :is(th, td) code {
+  white-space: nowrap;
+}
+.sl-markdown-content th {
+  background: var(--sl-color-gray-6);
+}
+
+/* Search button + inputs. */
+site-search button,
+.sl-markdown-content input,
+starlight-theme-select select,
+starlight-lang-select select {
+  border-radius: 0 !important;
+}
+
+/* Right-hand table of contents: lime marker for the current section. */
+starlight-toc a[aria-current="true"],
+mobile-starlight-toc a[aria-current="true"] {
+  color: var(--sl-color-white);
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--lime);
+}

@@ -9,7 +9,8 @@ import type {
   Schema,
   SchemaRefOrInline,
 } from "@loadam/core";
-import { toEntityName } from "./singularize.js";
+import { inferBodyRefs } from "./body-refs.js";
+import { singularize, toEntityName } from "./singularize.js";
 
 /**
  * Heuristic resource graph inference for an IR.
@@ -42,8 +43,9 @@ export function inferResourceGraph(ir: IR): IR {
   const edges: ResourceEdge[] = [];
 
   // Pass 1: classify each operation.
+  const allPaths = new Set(ir.operations.map((o) => o.path));
   for (const op of ir.operations) {
-    const classification = classifyOperation(op, ir.schemas);
+    const classification = classifyOperation(op, ir.schemas, allPaths);
     if (!classification) continue;
 
     const { kind, action, idField, schemaId } = classification;
@@ -117,6 +119,49 @@ export function inferResourceGraph(ir: IR): IR {
     });
   }
 
+  // Refine id fields using path-param names (`/products/{sku}` → `sku`,
+  // `/categories/{categorySlug}` → `slug`) when the schema has that field.
+  for (const kind of kinds) {
+    const props = schemaProps(kind.schemaId ? ir.schemas[kind.schemaId] : undefined);
+    if (!props) continue;
+    const itemOps = [...kind.readOps, ...kind.updateOps, ...kind.deleteOps];
+    for (const opId of itemOps) {
+      const op = ir.operations.find((o) => o.id === opId);
+      const last = op?.path.split("/").filter(Boolean).pop();
+      if (!last || !isParamSegment(last)) continue;
+      const field = idFieldFromParam(last.slice(1, -1), kind.name, props);
+      if (field) {
+        kind.idField = field;
+        break;
+      }
+    }
+    if (!props.includes(kind.idField)) {
+      kind.idField = pickIdField(ir.schemas[kind.schemaId!]) ?? kind.idField;
+    }
+  }
+
+  // Tag every path param with the resource kind whose id it carries: the
+  // collection segment right before `{param}` names it. This is what lets
+  // generated tests reuse real ids instead of made-up ones.
+  const kindsByName = new Map(kinds.map((k) => [k.name, k]));
+  for (const op of ir.operations) {
+    const segments = op.path.split("/").filter(Boolean);
+    for (let i = 1; i < segments.length; i++) {
+      const seg = segments[i]!;
+      const prev = segments[i - 1]!;
+      if (!isParamSegment(seg) || isParamSegment(prev) || isVersionSegment(prev)) continue;
+      const kind = kindsByName.get(toEntityName(prev));
+      const param = op.pathParams.find((p) => p.name === seg.slice(1, -1));
+      if (kind && param) {
+        param.resourceKind = kind.name;
+        param.resourceField = kind.idField;
+      }
+    }
+  }
+
+  // Body fields that point at other resources (comment.postId → Post).
+  inferBodyRefs(ir, kinds, edges);
+
   // De-dupe edges by (from, to, via.operationId, via.param).
   const seen = new Set<string>();
   const dedupedEdges = edges.filter((e) => {
@@ -139,9 +184,29 @@ interface Classification {
   schemaId?: string;
 }
 
-function classifyOperation(op: Operation, schemas: Record<string, Schema>): Classification | null {
+function classifyOperation(
+  op: Operation,
+  schemas: Record<string, Schema>,
+  allPaths: Set<string>,
+): Classification | null {
   const segments = op.path.split("/").filter(Boolean);
   if (segments.length === 0) return null;
+
+  // Action URLs: /pet/findByStatus, /user/login, /orders/{id}/cancel belong
+  // to the resource before them, not to a resource called "FindByStatus".
+  const actionOf = actionTarget(segments, allPaths);
+  if (actionOf) {
+    const { schemaId, idField } = pickSuccessSchema(op, schemas);
+    const kind = toEntityName(actionOf);
+    const action: ResourceAction =
+      op.method === "GET" &&
+      returnsArray(op, schemas) &&
+      !isParamSegment(segments[segments.length - 2]!)
+        ? "list"
+        : "action";
+    // Only claim the response schema when it is a list of the entity itself.
+    return action === "list" ? { kind, action, idField, schemaId } : { kind, action };
+  }
 
   const last = segments[segments.length - 1]!;
   const lastIsParam = isParamSegment(last);
@@ -189,6 +254,61 @@ function classifyOperation(op: Operation, schemas: Record<string, Schema>): Clas
   return { kind, action, idField, schemaId };
 }
 
+const ACTION_VERB =
+  /^(find|search|query|filter|get|list|count|create|update|delete|remove|upload|download|import|export|login|logout|signin|signout|signup|register|verify|validate|check|reset|send|cancel|approve|reject|activate|deactivate|enable|disable|archive|restore|publish|sync|batch|bulk|me$)/i;
+
+/**
+ * If the last segment is an action on the resource before it, return that
+ * resource's collection segment. Requirements: the prefix path is itself an
+ * endpoint (or has `/{id}` items), nothing nests under the segment, and the
+ * segment is verb-like or singular.
+ */
+function actionTarget(segments: string[], allPaths: Set<string>): string | undefined {
+  if (segments.length < 2) return undefined;
+  const last = segments[segments.length - 1]!;
+  if (isParamSegment(last) || isVersionSegment(last)) return undefined;
+
+  const prefix = `/${segments.slice(0, -1).join("/")}`;
+  const self = `/${segments.join("/")}`;
+  const depth = segments.length;
+  const prefixIsEndpoint =
+    allPaths.has(prefix) ||
+    [...allPaths].some((p) => p.startsWith(`${prefix}/{`) && p.split("/").length === depth + 1);
+  if (!prefixIsEndpoint) return undefined;
+  if ([...allPaths].some((p) => p.startsWith(`${self}/`))) return undefined;
+
+  const plural = singularize(last).toLowerCase() !== last.toLowerCase();
+  if (plural && !ACTION_VERB.test(last)) return undefined;
+
+  for (let i = segments.length - 2; i >= 0; i--) {
+    const s = segments[i]!;
+    if (!isParamSegment(s) && !isVersionSegment(s)) return s;
+  }
+  return undefined;
+}
+
+/** Does the first 2xx JSON response return an array (bare or in an envelope)? */
+function returnsArray(op: Operation, schemas: Record<string, Schema>): boolean {
+  const success = op.responses
+    .filter((r) => typeof r.status === "number" && r.status >= 200 && r.status < 300)
+    .sort((a, b) => (a.status as number) - (b.status as number))[0];
+  const media = success?.contentTypes
+    ? Object.entries(success.contentTypes).find(([k]) => k.includes("json"))?.[1]
+    : undefined;
+  if (!media) return false;
+  const js = (
+    typeof media.schema === "string" ? schemas[media.schema]?.jsonSchema : media.schema.jsonSchema
+  ) as { type?: string; properties?: Record<string, unknown> } | undefined;
+  if (!js) return false;
+  if (js.type === "array") return true;
+  // Envelope ({ data: [Pet], total }) — but not an entity that merely has an
+  // array field (Pet.tags): require no id field and exactly one $ref array.
+  const props = js.properties ?? {};
+  if ("id" in props || "uuid" in props) return false;
+  const entityArrays = Object.values(props).filter((p) => !!unwrapArrayItem(p));
+  return entityArrays.length === 1;
+}
+
 function isParamSegment(seg: string): boolean {
   return seg.startsWith("{") && seg.endsWith("}");
 }
@@ -213,11 +333,29 @@ function pickSuccessSchema(
   return { schemaId: sid, idField: pickIdField(schemas[sid]) };
 }
 
-function pickIdField(schema: Schema | undefined): string | undefined {
+function schemaProps(schema: Schema | undefined): string[] | undefined {
   const js = schema?.jsonSchema as { properties?: Record<string, unknown> } | undefined;
-  const props = js?.properties;
-  if (!props) return undefined;
-  const keys = Object.keys(props);
+  return js?.properties ? Object.keys(js.properties) : undefined;
+}
+
+/**
+ * Map a path-param name to the id field it carries, if the schema has it:
+ *   sku → sku,  petId → id,  categorySlug → slug,  user_id → id
+ */
+function idFieldFromParam(param: string, kind: string, props: string[]): string | undefined {
+  if (props.includes(param)) return param;
+  const prefix = kind.toLowerCase();
+  const lower = param.toLowerCase();
+  if (!lower.startsWith(prefix)) return undefined;
+  const rest = param.slice(prefix.length).replace(/^[-_]/, "");
+  if (!rest) return undefined;
+  const field = rest.charAt(0).toLowerCase() + rest.slice(1);
+  return props.includes(field) ? field : undefined;
+}
+
+function pickIdField(schema: Schema | undefined): string | undefined {
+  const keys = schemaProps(schema);
+  if (!keys) return undefined;
   if (keys.includes("id")) return "id";
   if (keys.includes("uuid")) return "uuid";
   const idLike = keys.find((k) => /^id$|_id$/i.test(k));
@@ -243,11 +381,31 @@ function resolveTopRef(
   // inline
   const inner = unwrapArrayItem(schema.jsonSchema);
   if (inner && typeof inner === "string") return inner;
+  const enveloped = unwrapEnvelope(schema.jsonSchema);
+  if (enveloped) return enveloped;
   if (typeof schema.jsonSchema === "object" && schema.jsonSchema !== null) {
     const direct = (schema.jsonSchema as { $ref?: string }).$ref;
     if (direct) return direct;
   }
   return undefined;
+}
+
+/**
+ * `{ data: $ref }` / `{ data: [$ref], total }` envelopes: if exactly one
+ * property is a $ref (or array of $ref), that is the entity.
+ */
+function unwrapEnvelope(js: unknown): string | undefined {
+  if (!js || typeof js !== "object") return undefined;
+  const props = (js as { properties?: Record<string, unknown> }).properties;
+  if (!props) return undefined;
+  const refs = Object.values(props)
+    .map((v) => {
+      if (!v || typeof v !== "object") return undefined;
+      const direct = (v as { $ref?: string }).$ref;
+      return direct ?? unwrapArrayItem(v);
+    })
+    .filter((r): r is string => !!r);
+  return refs.length === 1 ? refs[0] : undefined;
 }
 
 function unwrapArrayItem(js: unknown): string | undefined {

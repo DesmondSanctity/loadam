@@ -1,0 +1,91 @@
+---
+import ReportPreview from "~/components/islands/ReportPreview.svelte";
+
+const notes = [
+  {
+    k: "Per endpoint",
+    v: "p95 latency and status codes for every route, so you know exactly where it hurts.",
+  },
+  {
+    k: "Pass, flaky, fail",
+    v: "Passed is 99% or better. Flaky is 95% or better. Anything lower fails.",
+  },
+  {
+    k: "History built in",
+    v: "Every run is saved. loadam history lists them and loadam show opens one.",
+  },
+];
+---
+
+<section class="section">
+  <div class="container">
+    <div class="section__head">
+      <span class="label">Reports</span>
+      <h2>Every run ends with a report you can share.</h2>
+      <p class="lede">
+        <code>loadam report</code> writes a single HTML file that works offline, for load tests,
+        contract runs, and drift checks. Attach it to a CI job, drop it in Slack, or open it next
+        week to compare.
+      </p>
+    </div>
+
+    <div class="shot">
+      <div class="window__bar shot__bar">
+        <span>loadam-out/sessions/2026-07-01T12-15-00-load-petstore/report.html</span>
+        <span class="shot__meta">18 KB · offline</span>
+      </div>
+      <ReportPreview client:visible />
+    </div>
+
+    <dl class="cells notes">
+      {notes.map((n) => (
+        <div class="note">
+          <dt>{n.k}</dt>
+          <dd>{n.v}</dd>
+        </div>
+      ))}
+    </dl>
+  </div>
+</section>
+
+<style>
+  .lede code {
+    font-size: 0.9em;
+    padding: 1px 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--line-soft);
+    color: var(--fg);
+  }
+  .shot {
+    border: 1px solid var(--line);
+    border-bottom: 0;
+    font-family: var(--font-mono);
+  }
+  .shot__bar {
+    background: var(--bg-2);
+  }
+  .shot__meta {
+    margin-left: auto;
+    white-space: nowrap;
+  }
+  .notes {
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0;
+  }
+  .note {
+    padding: 24px 28px;
+  }
+  .note dt {
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .note dd {
+    margin: 0;
+    color: var(--fg-2);
+    font-size: 15px;
+  }
+  @media (max-width: 860px) {
+    .notes { grid-template-columns: 1fr; }
+    .shot__bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+</style>

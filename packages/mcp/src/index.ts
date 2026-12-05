@@ -6,6 +6,7 @@ import {
   emitBinJs,
   emitClientJs,
   emitEnvExample,
+  emitEnvJs,
   emitPackageJson,
   emitReadme,
   emitServerJs,
@@ -50,6 +51,7 @@ export function compileMcp(ir: IR, opts: CompileMcpOptions = {}): CompileMcpResu
   const files: Record<string, string> = {
     "package.json": emitPackageJson(ctx),
     "bin.js": emitBinJs(ctx),
+    "env.js": emitEnvJs(ctx),
     "server.js": emitServerJs(ctx),
     "tools.js": emitToolsJs(ctx),
     "client.js": emitClientJs(ctx),

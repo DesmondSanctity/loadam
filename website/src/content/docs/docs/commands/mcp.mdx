@@ -1,0 +1,137 @@
+---
+title: loadam mcp
+description: Generate an MCP server from your OpenAPI spec so AI agents can call your API.
+---
+
+`loadam mcp <spec>` writes a small Node.js project that exposes your API as [Model Context Protocol](https://modelcontextprotocol.io) tools. Connect it to Claude Desktop, Cursor, or any other MCP client, and the agent can call your endpoints directly. The same `bin.js` runs over **stdio** or **Streamable HTTP**.
+
+## Usage
+
+```bash
+loadam mcp ./openapi.yaml
+cd loadam-out/mcp
+npm install
+node bin.js            # stdio transport
+node bin.js --http     # HTTP transport (127.0.0.1:3333 by default)
+```
+
+## Flags
+
+| Flag                     | Default              | Description                                                                     |
+| ------------------------ | -------------------- | ------------------------------------------------------------------------------- |
+| `-o, --output <dir>`     | `./loadam-out/mcp`   | Where to write the server.                                                      |
+| `--writes`               | off                  | Also expose operations that change data (`POST`, `PUT`, `PATCH`, `DELETE`).     |
+| `--exclude <opIds...>`   |                      | Operation IDs to leave out of the tool list. Repeatable.                        |
+| `--target <url>`         | env or spec          | Base URL written into `client.js`. Falls back to `LOADAM_TARGET`, then the spec's first server. A `BASE_URL` env var overrides it at runtime. |
+| `--config <path>`        | auto                 | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--json`                 | off                  | Print a single JSON summary to stdout, including the list of tool names.        |
+
+## What it writes
+
+```
+loadam-out/mcp/
+  bin.js             - entry point; picks stdio or HTTP from the flags
+  server.js          - MCP server that lists tools and routes calls
+  tools.js           - one tool per exposed operation
+  client.js          - calls your API with fetch
+  auth.js            - reads credentials from env vars
+  env.js             - loads .env next to bin.js, if there is one
+  package.json       - pins @modelcontextprotocol/sdk
+  .env.example       - BASE_URL and the env vars your auth needs
+  README.md          - setup snippets for MCP clients
+```
+
+Each tool is named after its operation ID in the spec.
+
+## Read-only unless you ask
+
+By default the server only exposes safe operations (`GET`, `HEAD`, `OPTIONS`). An agent with a long list of tools will sooner or later call one you didn't expect, and you don't want that to be a `DELETE` against production. If you do want writes, ask for them:
+
+```bash
+loadam mcp ./openapi.yaml --writes       # includes POST/PUT/PATCH/DELETE
+```
+
+## Connect it to a client
+
+### <span id="claude-desktop">Claude Desktop</span>
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+
+```jsonc
+{
+  "mcpServers": {
+    "petstore": {
+      "command": "node",
+      "args": ["/abs/path/to/loadam-out/mcp/bin.js"],
+      "env": {
+        "BASE_URL": "https://petstore.swagger.io/v1",
+        "X_API_KEY": "…"
+      }
+    }
+  }
+}
+```
+
+### <span id="cursor">Cursor</span>
+
+Edit `~/.cursor/mcp.json`:
+
+```jsonc
+{
+  "mcpServers": {
+    "petstore": {
+      "command": "node",
+      "args": ["/abs/path/to/loadam-out/mcp/bin.js"]
+    }
+  }
+}
+```
+
+### <span id="cline">Cline (VS Code)</span>
+
+Add the server to `cline_mcp_settings.json` in the Cline extension settings. It uses the same format as Cursor.
+
+### <span id="copilot">GitHub Copilot</span>
+
+Add it to `.vscode/mcp.json` in your workspace:
+
+```jsonc
+{
+  "servers": {
+    "petstore": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/loadam-out/mcp/bin.js"]
+    }
+  }
+}
+```
+
+### <span id="windsurf">Windsurf</span>
+
+Edit `~/.codeium/windsurf/mcp_config.json`. It uses the same format as Claude Desktop.
+
+### <span id="claude-code">Claude Code</span>
+
+```bash
+claude mcp add petstore -- node /abs/path/to/loadam-out/mcp/bin.js
+```
+
+## Credentials
+
+The generated code never contains your secrets. `auth.js` reads them from environment variables when the server runs. Set them in the client's `env` block for that server, in the shell that starts it, or in a `.env` file next to `bin.js` (copy `.env.example`). Values from the client or shell win over `.env`.
+
+Bearer, API key, and basic auth work out of the box. For OAuth2 client credentials, the server only generates placeholders in this version, so you'll need to wire up the token request yourself.
+
+## HTTP transport
+
+```bash
+node bin.js --http --port 3333
+```
+
+This serves the Streamable HTTP transport on `http://127.0.0.1:3333/mcp`. Use `--host` to listen on a different address. The tools are the same as over stdio. Only the transport changes.
+
+## Related
+
+- [`loadam test`](/docs/commands/test): load test the same API.
+- [The IR](/docs/concepts/ir): the model the tools are built from.

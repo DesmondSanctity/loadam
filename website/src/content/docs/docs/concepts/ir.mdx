@@ -1,0 +1,80 @@
+---
+title: The IR
+description: The model of your API that loadam builds from your spec, and that every generator works from.
+---
+
+When loadam reads your spec, it first turns it into its own internal model of your API, called the **IR** (intermediate representation). The k6, Schemathesis, MCP, and drift generators all work from this model instead of reading OpenAPI directly. It's a plain JSON document, validated with Zod, that you can look at, diff, and use in your own scripts.
+
+## Why loadam uses one
+
+OpenAPI lets you say the same thing in many ways: inline schemas or `$ref`s, parameters at the path level or the operation level, several content types per response. If each generator handled that on its own, they would drift apart and disagree about your API.
+
+With the IR, loadam does that work once. Every generator sees the same paths, parameters, request bodies, response schemas, auth settings, and resource graph. Adding a new generator means reading the IR, not writing another OpenAPI parser.
+
+## Shape (version 1)
+
+This is a trimmed example. Fields that are empty or not relevant here are left out.
+
+```jsonc
+{
+  "version": "1",
+  "meta": {
+    "title": "Swagger Petstore",
+    "version": "1.0.0",
+    "source": { "kind": "openapi", "sourceVersion": "3.0.0", "ingestedAt": "…" }
+  },
+  "servers": [{ "url": "https://petstore.swagger.io/v1" }],
+  "auth": [
+    { "id": "api_key", "kind": "apiKey", "name": "X-API-Key", "in": "header" }
+  ],
+  "schemas": { "Pet": { "id": "Pet", "jsonSchema": { … } } },
+  "operations": [
+    {
+      "id": "listPets",
+      "method": "GET",
+      "path": "/pets",
+      "queryParams": [{ "name": "limit", "required": false, "schema": { "jsonSchema": { "type": "integer" } } }],
+      "responses": [{ "status": 200, "contentTypes": { "application/json": { "schema": "Pets" } } }],
+      "resourceKind": "Pet",
+      "resourceAction": "list",
+      "safety": "safe"
+    }
+    // …
+  ],
+  "resources": {
+    "kinds": [{ "name": "Pet", "idField": "id", "listOps": ["listPets"], "readOps": ["showPetById"] }],
+    "edges": []
+  }
+}
+```
+
+The `resources` field holds the [resource graph](/docs/concepts/resource-graph). There are also `examples`, `workflows`, and `hints` fields, which are often empty.
+
+## Look at it
+
+```bash
+loadam init ./openapi.yaml
+cat loadam.ir.json | jq '.operations | length'
+```
+
+## Use it from code
+
+```ts
+import { fromOpenApiFile } from "@loadam/core";
+import { inferResourceGraph } from "@loadam/graph";
+
+const ir = await fromOpenApiFile("./openapi.yaml");
+inferResourceGraph(ir); // fills in ir.resources
+console.log(ir.meta.title, ir.operations.length);
+```
+
+`@loadam/core` exports the schema as Zod types, and you can check any IR with `parseIR()`. If something doesn't fit the schema, you get an error that points at the exact field, rather than a confusing failure further down.
+
+## Versioning
+
+The IR has a `version` field, currently `"1"`. Within a version, changes only add fields. Anything that would break existing readers gets a new version number. Each saved session keeps a copy of the IR it used (`ir.json`), so you can always see exactly what a past run was built from.
+
+## Related
+
+- [Resource graph](/docs/concepts/resource-graph): the `resources` field in detail.
+- [Session archive](/docs/concepts/session-archive): how the IR is saved with each run.

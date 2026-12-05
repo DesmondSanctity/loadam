@@ -4,11 +4,13 @@ import { fromOpenApiFile, parseIR } from "@loadam/core";
 import { inferResourceGraph } from "@loadam/graph";
 import { compileMcp } from "@loadam/mcp";
 import type { Command } from "commander";
+import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 import { resolveTarget } from "../util/target.js";
 
 interface McpOptions {
+  config?: string;
   output: string;
   target?: string;
   writes?: boolean;
@@ -28,6 +30,7 @@ export function registerMcpCommand(program: Command): void {
     )
     .option("--writes", "include mutating ops (POST/PUT/PATCH/DELETE) — off by default", false)
     .option("--exclude <opIds...>", "operation ids to exclude from the tool list, repeatable")
+    .option("--config <path>", CONFIG_OPTION_HELP)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runMcp));
 }
@@ -39,6 +42,7 @@ export async function runMcp(spec: string, opts: McpOptions): Promise<void> {
 
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
+  await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
 
   const target = resolveTarget(opts.target);

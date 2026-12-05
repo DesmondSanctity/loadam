@@ -1,0 +1,120 @@
+---
+title: loadam contract
+description: Generate a Schemathesis test suite that checks your API's responses match its spec.
+---
+
+`loadam contract <spec>` writes a small Python project that tests your API with [Schemathesis](https://schemathesis.readthedocs.io). Schemathesis reads the schemas in your spec, generates lots of valid and edge-case requests from them, and checks that every response matches what the spec says. It finds the inputs your unit tests didn't think of.
+
+## Usage
+
+Let loadam run it, and save the results to the [session archive](/docs/concepts/session-archive):
+
+```bash
+pip install "schemathesis>=4,<5" pytest python-dotenv   # once
+loadam contract ./openapi.yaml --target https://api.example.com --run
+loadam report latest --open
+```
+
+Or run it yourself, like any pytest project:
+
+```bash
+loadam contract ./openapi.yaml --target https://api.example.com
+cd loadam-out/contract
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
+pytest
+```
+
+The suite sends `POST`, `PUT`, `PATCH`, and `DELETE` requests with generated data. Point it at a disposable environment, not production.
+
+## Flags
+
+| Flag                   | Default                 | Description                                                                 |
+| ---------------------- | ----------------------- | --------------------------------------------------------------------------- |
+| `--target <url>`       | env or spec             | Base URL written into `conftest.py`. Same order as `loadam test`: flag, then `LOADAM_TARGET`, then the spec's first server. |
+| `-o, --output <dir>`   | `./loadam-out/contract` | Where to write the project.                                                 |
+| `--examples <n>`       | `25`                    | How many generated examples Hypothesis tries per operation.                 |
+| `--run`                | off                     | Run the suite with pytest after generating, and save the results to the session. |
+| `--python <path>`      | `$LOADAM_PYTHON`, then `python3` | The Python to run it with. It needs Schemathesis 4, pytest, and python-dotenv. |
+| `--config <path>`      | auto                    | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--json`               | off                     | Print a single JSON summary to stdout.                                      |
+
+At test time, a `BASE_URL` environment variable overrides the URL in `conftest.py`.
+
+## What it writes
+
+```
+loadam-out/contract/
+  openapi.yaml         - a copy of your spec (with inferred links added)
+  pyproject.toml       - Schemathesis, pytest, and python-dotenv dependencies
+  conftest.py          - loads the schema and reports missing env vars
+  loadam_hooks.py      - reads .env and adds credentials to every request
+  schemathesis.toml    - per-operation check settings (see below)
+  test_contract.py     - the Schemathesis test suite
+  .env.example         - BASE_URL and the env vars your auth needs
+  README.md            - how to run it
+```
+
+`test_contract.py` has two kinds of test:
+
+- **`test_contract[<METHOD /path>]`**, one per operation. Each sends up to `--examples` generated requests and runs every Schemathesis check on the responses. Runs are derandomized, so the same spec and server give the same requests and a failure reproduces.
+- **`test_stateful`**, when loadam could add links. It runs the Schemathesis command line in stateful mode.
+
+### Stateful tests
+
+loadam adds OpenAPI links to the copied spec based on the [resource graph](/docs/concepts/resource-graph): from a create or list response to the operations that take that resource's ID, and between operations on the same item (for example `DELETE` → `GET`). Schemathesis follows them to create a resource and then read, update, or delete it using the real ID, instead of a random one that would just return 404. Links already in your spec are kept. If you don't want stateful tests, delete `test_stateful` from the generated file.
+
+### One check is off for some operations
+
+When a request body refers to another resource (an order's `customerId`, say), the "valid data rejected" check is turned off for that operation in `schemathesis.toml`. Generated IDs almost never exist, so the API is right to reject them, and the check would only produce false alarms. Every other check still runs on those operations.
+
+## Requirements
+
+- **Python 3.10+**
+- Schemathesis 4.x (`schemathesis>=4,<5`, set in `pyproject.toml`), pytest, and python-dotenv
+- For `test_stateful`, the `schemathesis` package's command line, which `pip install -e .` provides
+
+## Credentials
+
+`loadam_hooks.py` reads credentials from environment variables and adds them to every request through a Schemathesis auth provider, based on the security schemes in your spec. The "ignored auth" check strips them again to confirm protected endpoints really reject requests without them.
+
+| Scheme     | Env vars                    | Sent as                                                     |
+| ---------- | --------------------------- | ----------------------------------------------------------- |
+| `bearer`   | `API_TOKEN`                 | `Authorization: Bearer $API_TOKEN`                          |
+| `apiKey`   | `<NAME_UPPER>`              | A header, query param, or cookie, as the spec's `in:` says  |
+| `basic`    | `API_USER` + `API_PASS`     | `Authorization: Basic base64(user:pass)`                    |
+| `oauth2` (client credentials) | `<SCHEME_ID>_CLIENT_ID` + `<SCHEME_ID>_CLIENT_SECRET` | Fetches a token from the spec's `tokenUrl`, then sends `Authorization: Bearer <token>` |
+
+The suite loads `.env` for you, so you can copy `.env.example` to `.env` and fill it in, or export the variables in your shell. If some are missing, the tests still run and cover whatever endpoints don't need them.
+
+## Reading failures
+
+Schemathesis reports each failure with a code, the smallest input it could find that still breaks, and a `curl` command to reproduce it. Run `st explain <code>` for more on any code. The ones you'll see most:
+
+| Code    | Meaning                                                              |
+| ------- | -------------------------------------------------------------------- |
+| `ST101` | Server error: the API answered 5xx.                                  |
+| `ST103` | Undocumented status code: the API returned a status the spec doesn't list. |
+| `ST108` | Response schema mismatch: the body doesn't match the declared schema. |
+| `ST201` | Invalid data accepted: a request that breaks the schema got a 2xx.   |
+| `ST202` | Valid data rejected: a request that fits the schema got a 4xx.       |
+| `ST204` | An undeclared method on a known path didn't get 405.                 |
+| `ST301` | Use after delete: a deleted resource can still be read. (stateful)   |
+| `ST302` | A resource the API said it created returns 404. (stateful)           |
+| `ST401` | Ignored auth: a protected endpoint answered without credentials.     |
+
+With `--run`, `loadam show latest` lists the failing tests and `loadam report` shows each one with Schemathesis' full output. The session also keeps `contract-junit.xml`, which most CI systems can display.
+
+Read the pytest output from the top. The first failure is usually the most useful one.
+
+## Exit codes
+
+| Code | Meaning                                                                     |
+| ---- | --------------------------------------------------------------------------- |
+| 0    | Generated. With `--run`: every test passed, or Python wasn't usable and the run was skipped with a message. |
+| 1    | With `--run`: some tests failed or pytest couldn't run the suite. Also any loadam error. |
+
+## Related
+
+- [`loadam test`](/docs/commands/test): load tests from the same spec.
+- [Auth profiles](/docs/guides/auth-profiles): how loadam maps security schemes to env vars.

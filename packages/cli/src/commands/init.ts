@@ -3,10 +3,12 @@ import { resolve } from "node:path";
 import { fromOpenApiFile, parseIR } from "@loadam/core";
 import { graphStats, inferResourceGraph, renderGraphTree } from "@loadam/graph";
 import type { Command } from "commander";
+import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 
 interface InitOptions {
+  config?: string;
   output: string;
   tree: boolean;
   json?: boolean;
@@ -19,6 +21,7 @@ export function registerInitCommand(program: Command): void {
     .argument("<spec>", "path to OpenAPI 3.x spec (YAML or JSON)")
     .option("-o, --output <path>", "output path for IR JSON", "./loadam.ir.json")
     .option("--no-tree", "skip printing the resource-graph tree")
+    .option("--config <path>", CONFIG_OPTION_HELP)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runInit));
 }
@@ -30,6 +33,7 @@ export async function runInit(spec: string, opts: InitOptions): Promise<void> {
 
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
+  await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
 
   const outPath = resolve(opts.output);
