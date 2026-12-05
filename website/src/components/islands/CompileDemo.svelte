@@ -14,7 +14,7 @@ interface Line {
 
 const SCRIPT: Line[] = [
   { at: 0, mode: "type", text: "$ loadam test ./petstore.openapi.yaml", hold: 200 },
-  { at: 700, mode: "print", text: "  {dim}loadam v0.3.0{/}" },
+  { at: 700, mode: "print", text: "  {dim}loadam v0.4.0{/}" },
   { at: 900, mode: "print", text: "  {ok}✓{/} parsed 4 paths · 6 operations · 3 resources" },
   { at: 1250, mode: "print", text: "  {ok}✓{/} resource graph:" },
   { at: 1400, mode: "print", text: "      {brand}Pet{/}" },

@@ -26,7 +26,7 @@ That's it. One spec → a load test, a contract suite, a drift check, and an MCP
 
 Both are compiled from the same **Intermediate Representation (IR)** built from your spec.
 
-> **What's new in 0.3.0** — measured accuracy: smoke tests now reach 100% of operations with real IDs on the benchmark (up from 91.8%), and never send made-up IDs. The contract suite is rewritten for Schemathesis 4 with stateful tests that catch use-after-delete, and `loadam contract --run` puts the results in your HTML report. Correct anything loadam infers wrong with `loadam.config.json`. See the [CHANGELOG](CHANGELOG.md#030---2026-12-05) for the full list.
+> **What's new in 0.4.0**: load tests now work on APIs behind a login. loadam finds the login call in your spec, renews tokens before they expire, gives each virtual user its own account with `--users`, sends credentials only where the spec asks for them, and stops with exit code 2 when the credentials are wrong. The HTML report is redesigned: it says why a run failed and has a table of every endpoint you can filter, search and sort. See the [CHANGELOG](CHANGELOG.md#040---2026-12-05) for the full list.
 
 ---
 
@@ -219,7 +219,7 @@ packages/
 
 loadam handles CRUD-style specs end-to-end, including nested resources, wrapped responses, and specs with 100+ operations (PokeAPI's 102 pass the smoke test). Heavy polymorphism (`oneOf`, discriminators) may still need hand edits to the generated files.
 
-|                           | Now (0.3)             | Planned                      |
+|                           | Now (0.4)             | Planned                      |
 | ------------------------- | --------------------- | ---------------------------- |
 | OpenAPI 3.x               | ✅                    |                              |
 | Postman / HAR / curl      | curl only             | Postman + HAR                |
