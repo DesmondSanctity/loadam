@@ -1,60 +1,85 @@
 ---
 title: loadam diff
-description: Probe a live API and report every spec-vs-reality mismatch.
+description: Call a live API and find every place its responses don't match the spec.
 ---
 
-`loadam diff <spec> --target <url>` calls every operation in your spec against a live API and reports every mismatch as a severity-graded Markdown report.
+`loadam diff <spec> --target <url>` calls the operations in your spec against a live API and checks each response against what the spec promises. You get a Markdown report of every mismatch, grouped by severity. Use it to catch docs that have drifted from what the API actually does.
+
+By default it only calls read operations (`GET`, `HEAD`, `OPTIONS`), so it's safe to point at a real environment.
 
 ## Usage
 
 ```bash
 loadam diff ./openapi.yaml --target https://api.example.com -o drift.md
-loadam diff ./openapi.yaml --target $URL --json | jq .summary
+loadam diff ./openapi.yaml --target $URL --json | jq .counts
 ```
 
 ## Flags
 
-| Flag                | Default        | Description                                              |
-| ------------------- | -------------- | -------------------------------------------------------- |
-| `--target <url>`    | env            | Base URL. Same precedence as `loadam test`.              |
-| `-o, --out <file>`  | `./drift.md`   | Where to write the Markdown report.                      |
-| `--json`            | off            | Machine-readable output alongside the Markdown.          |
-| `--timeout <ms>`    | `5000`         | Per-request timeout.                                     |
-| `--concurrency <n>` | `4`            | Parallel probe requests.                                 |
+| Flag                       | Default   | Description                                                                         |
+| -------------------------- | --------- | ----------------------------------------------------------------------------------- |
+| `--target <url>`           | env       | Base URL of the live API. Required, unless `LOADAM_TARGET` is set.                  |
+| `-o, --output <path>`      | stdout    | Write the Markdown report to this file instead of printing it.                      |
+| `--timeout-ms <n>`         | `5000`    | Timeout for each request, in milliseconds.                                          |
+| `--mutating`               | off       | Also call `POST`, `PUT`, `PATCH`, and `DELETE` operations. Don't use this against production. |
+| `-H, --header <kv...>`     |           | Extra request headers in `"Name: value"` form. Repeatable. These win over credentials from env vars. |
+| `--path-param <kv...>`     |           | Path parameter values in `name=value` form. Repeatable. Use these when loadam can't find an ID on its own. |
+| `--fail-on <severity>`     | `error`   | Exit with code 1 when there are findings at this level: `error`, `warning`, or `never`. |
+| `--config <path>`          | auto      | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--json`                   | off       | Print a single JSON summary to stdout. The report is still written if you pass `-o`. |
+
+Credentials come from the same env vars the other commands use. See [Auth profiles](/docs/guides/auth-profiles). If some are missing, loadam tells you, and protected endpoints will likely return 401.
+
+For paths like `/pets/{petId}`, loadam tries to pick up a real ID from the matching list endpoint. If it can't find one and you didn't pass `--path-param`, it skips that operation and lists it at the end of the report.
 
 ## What it catches
 
-| Severity  | Example                                                              |
-| --------- | -------------------------------------------------------------------- |
-| `error`   | Endpoint returns 500. Endpoint returns a status not declared in spec. |
-| `warning` | Response body missing declared fields. Extra undocumented fields.    |
-| `info`    | Response header set but not documented.                              |
+| Severity  | Finding                                                                              |
+| --------- | ------------------------------------------------------------------------------------ |
+| `error`   | The API returned a status code the spec doesn't declare.                             |
+| `error`   | The response body doesn't match the declared schema.                                 |
+| `warning` | The response has a content type the spec doesn't declare.                            |
+| `info`    | The API returned a body for a response that has no schema in the spec.               |
 
 ## Example output
 
-```markdown
-# API drift · https://api.example.com · 2 errors, 3 warnings
+````markdown
+# Drift report — Swagger Petstore
 
-## GET /pets/{id}
-- ❌ **error** - undocumented 500 on `id="42"` (declared: 200, 404)
-- ⚠️ **warning** - extra field `internal_ref` (undeclared)
+- Spec version: `1.0.0`
+- Target: `https://api.example.com`
+- Generated: 2026-07-01T12:15:00.000Z
+- Findings: **2** (1 error · 1 warning · 0 info)
 
-## POST /orders
-- ⚠️ **warning** - 202 returned; spec only declares 201
-```
+## Findings
+
+### `GET /pets/{petId}` — undeclared-status (❌ error)
+
+Got 500 but the spec declares only 200, 404.
+
+### `GET /pets` — content-type-mismatch (⚠️ warning)
+
+Response content-type text/html not declared (spec declares application/json).
+````
 
 ## In CI
 
-Combine with `--json` and exit-code checks:
+`loadam diff` exits with code 1 when it finds anything at the `--fail-on` level, so the simplest CI check is just running it:
 
 ```bash
-loadam diff ./openapi.yaml --target $URL --json > drift.json
-jq -e '.summary.errors == 0' drift.json
+loadam diff ./openapi.yaml --target $URL -o drift.md
 ```
 
-Or use the session archive: every diff run is archived, and `loadam show <id>` prints the drift Markdown inline.
+If you want to decide for yourself, turn that off and read the counts from the JSON:
+
+```bash
+loadam diff ./openapi.yaml --target $URL --fail-on never --json > drift.json
+jq -e '.counts.error == 0' drift.json
+```
+
+Every run is also saved to the session archive, and `loadam show <id>` prints the drift report again.
 
 ## Related
 
-- [Session archive](/docs/concepts/session-archive) - every diff run is stored.
-- [`loadam report`](/docs/commands/report) - HTML report includes drift when the session is a diff.
+- [Session archive](/docs/concepts/session-archive): every diff run is saved there.
+- [`loadam report`](/docs/commands/report): the HTML report includes the drift findings for diff runs.

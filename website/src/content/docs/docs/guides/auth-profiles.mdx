@@ -1,67 +1,69 @@
 ---
 title: Auth profiles
-description: How loadam maps OpenAPI security schemes to env vars, and how to add your own.
+description: How loadam turns your spec's security schemes into env vars, and how to supply the credentials.
 ---
 
-loadam reads your spec's `securitySchemes` and derives an **auth profile** for each one. Profiles are consumed by every downstream compiler - k6 injects the right headers, Schemathesis reads the same env vars, and MCP redacts secrets at runtime.
+loadam reads the `securitySchemes` in your spec and creates an **auth profile** for each one. A profile says what kind of auth it is and which environment variables hold the secret. The k6 load test, the contract tests, the MCP server, and `loadam diff` all use the same profiles, so you set a credential once and every command picks it up.
 
 ## Supported schemes
 
-| Scheme                              | Kind      | Env vars                                       |
-| ----------------------------------- | --------- | ---------------------------------------------- |
-| `http` bearer                       | `bearer`  | `API_TOKEN` (or `--tokenEnv <name>`)           |
-| `apiKey` (header/query/cookie)      | `apiKey`  | `<NAME_UPPER>` (e.g. `X_API_KEY`)              |
-| `http` basic                        | `basic`   | `API_USER` + `API_PASS`                        |
+| Scheme in your spec                    | Kind         | Env vars                                                        |
+| -------------------------------------- | ------------ | --------------------------------------------------------------- |
+| `http` bearer                          | `bearer`     | `API_TOKEN`                                                     |
+| `apiKey` (header, query, or cookie)    | `apiKey`     | The key's name in upper case, e.g. `X-API-Key` becomes `X_API_KEY` |
+| `http` basic                           | `basic`      | `API_USER` + `API_PASS`                                         |
+| `oauth2` client credentials            | `oauth2_cc`  | `<SCHEME_ID>_CLIENT_ID` + `<SCHEME_ID>_CLIENT_SECRET`           |
 
-## Where env vars come from
+For OAuth2, the k6 test, the contract tests, and `loadam diff` fetch a token from the spec's `tokenUrl` for you. The MCP server only generates placeholders for OAuth2 in this version.
 
-Precedence, highest first:
+Other `http` schemes aren't supported yet. Every `.env.example` that loadam writes lists the exact variable names for your spec.
 
-1. **The shell environment** - `export API_TOKEN=…` before running loadam.
-2. **`.env`** - written interactively by `loadam test` (mode `0600`).
-3. **Interactive prompt** - masked input for `bearer` / `basic` secrets.
+## Supplying credentials
 
-`--no-interactive` disables step 3; required vars must then be in 1 or 2.
+All the generated code reads credentials from environment variables when it runs. How you set them depends on what you're running:
+
+- **Your shell.** `export API_TOKEN=…` before running works for everything.
+- **`loadam test` prompts.** In a terminal, `loadam test` asks for any variable that isn't already set in your shell (input is masked) and saves the answers to `.env` in the output folder with mode `0600`. Keys already in that file are kept.
+- **`.env` files.** When `loadam test` runs k6, it passes along the values in the rig's `.env`. The contract tests and the generated MCP server load their own `.env` too. Anything already set in your shell wins. If you run `k6 run` yourself, export the values first (for example `set -a; source .env; set +a`).
+
+With `--no-interactive`, or in CI, nothing is asked. Set the variables in the environment yourself.
 
 ## Import from a curl command
 
-Paste any curl you already use and loadam infers the profile:
+If you already have a curl command that works, paste it and loadam works out the profile:
 
 ```bash
 loadam auth import 'curl https://api.example.com/pets \
   -H "Authorization: Bearer sk-live-…"'
 ```
 
-Prints:
+It prints the profile:
 
 ```json
 {
+  "id": "bearer",
   "kind": "bearer",
   "tokenEnv": "API_TOKEN"
 }
 ```
 
-Supports headers, query params, and basic auth. Detects bearer vs api-key vs basic by inspecting the auth header shape.
+It recognises a bearer token or basic credentials in the `Authorization` header, common API key headers like `X-Api-Key`, `-u user:pass`, and API keys in the query string (`api_key`, `apikey`, `key`, `access_token`, `token`). The profile only holds names and env var bindings, never the secret itself.
 
-Save it into a project file if you want:
-
-```bash
-loadam auth import 'curl … -H "X-Api-Key: …"' > auth-profile.json
-```
+You can also pass the curl command with `--file <path>` or on stdin. `--json` prints the full parse result, including the URL, notes, headers, and curl tokens. Secret values are replaced with `<redacted>`: auth and cookie headers, `-u` credentials, API keys in the query string, and request bodies that look like they hold credentials. Add `--show-secrets` if you need the raw values, and don't commit that output.
 
 ## Multiple schemes
 
-Specs that declare multiple security schemes produce multiple profiles. Every profile is honored simultaneously - if your API requires both a bearer and an api-key header, loadam wires both.
+If your spec declares several security schemes, loadam creates a profile for each and applies all of them. If your API needs both a bearer token and an API key header, both get sent.
 
-## Secrets never inlined
+## Secrets stay out of the generated code
 
-- **k6 rigs** - env vars are read at runtime; `.env.example` is committed, `.env` is `.gitignore`'d.
-- **Schemathesis** - same pattern via `python-dotenv`.
-- **MCP server** - `auth.js` reads env at startup and redacts values from any log output.
+- **k6 load test**: reads env vars at runtime. `.env.example` is safe to commit. Keep `.env` out of git.
+- **Contract tests**: the same, using `python-dotenv` to load `.env`.
+- **MCP server**: `auth.js` reads env vars when the server runs.
 
-Session archive `meta.json` sanitizes any flag whose name matches `/(token|secret|password|pass|key|credential|auth)/i`.
+The session archive's `meta.json` redacts any flag whose name matches `/(token|secret|password|pass|key|credential|auth)/i`.
 
 ## Related
 
-- [`loadam auth import`](/docs/reference/cli#auth-import) - curl → profile.
-- [`loadam test`](/docs/commands/test) - interactive prompt flow.
+- [`loadam auth import`](/docs/reference/cli#auth-import): curl to profile.
+- [`loadam test`](/docs/commands/test): the credential prompts.

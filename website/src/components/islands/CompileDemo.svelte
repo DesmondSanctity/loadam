@@ -26,7 +26,7 @@
     { at: 2550, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/fixtures.json{/}" },
     { at: 2800, mode: "print", text: "  {dim}running smoke…{/}" },
     { at: 3600, mode: "print", text: "  {ok}✓{/} 4/4 ops 2xx · p95 = 42ms · 0 failing thresholds" },
-    { at: 3900, mode: "print", text: "  {ok}✓{/} archived session {brand}20260701-abc12{/}" },
+    { at: 3900, mode: "print", text: "  {ok}✓{/} archived session {brand}2026-07-01T12-15-00-smoke{/}" },
     { at: 4200, mode: "print", text: "" },
     { at: 4250, mode: "type", text: "$ loadam report latest --open", hold: 600 },
     { at: 5300, mode: "print", text: "  {ok}✓{/} rendered {file}report.html{/} (18 KB)" },
@@ -100,12 +100,9 @@
   }
 </script>
 
-<div class="frame" role="figure" aria-label="loadam compiling an OpenAPI spec">
-  <div class="frame__bar">
-    <span class="dot dot--r"></span>
-    <span class="dot dot--y"></span>
-    <span class="dot dot--g"></span>
-    <span class="frame__title">~/petstore · loadam</span>
+<div class="window frame" role="figure" aria-label="Terminal: loadam generating and running a load test">
+  <div class="window__bar">
+    <span class="frame__title">~/petstore</span>
     <span class="frame__badge">{cycle === 0 ? "live" : `replay ${cycle}`}</span>
   </div>
   <div class="frame__body">
@@ -114,60 +111,38 @@
         {#each tokenize(line.text) as part}
           <span class={part.cls}>{part.text}</span>
         {/each}
-        {#if line.caret}<span class="caret">▍</span>{/if}
+        {#if line.caret}<span class="caret"></span>{/if}
       </div>
     {/each}
   </div>
 </div>
 
 <style>
-  .frame {
-    border: 1px solid var(--border, #262626);
-    border-radius: 10px;
-    overflow: hidden;
-    background: #0d0d0d;
-    font-family: var(--font-mono, ui-monospace, monospace);
-    box-shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8),
-      0 0 0 1px rgba(245, 158, 11, 0.08);
-  }
-  .frame__bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 14px;
-    background: #141414;
-    border-bottom: 1px solid var(--border, #262626);
-  }
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    display: inline-block;
-  }
-  .dot--r { background: #ef4444; }
-  .dot--y { background: #f59e0b; }
-  .dot--g { background: #22c55e; }
   .frame__title {
-    margin-left: 8px;
-    color: #737373;
-    font-size: 12px;
+    color: var(--code-dim);
   }
   .frame__badge {
     margin-left: auto;
-    color: #737373;
-    font-size: 10.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    padding: 2px 8px;
-    border: 1px solid #262626;
-    border-radius: 999px;
+  }
+  .frame__badge::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    background: var(--lime);
+    outline: 1px solid var(--fg);
+    animation: pulse 1.6s steps(2, jump-none) infinite;
   }
   .frame__body {
     padding: 18px 18px 22px;
-    min-height: 360px;
+    min-height: 400px;
     font-size: 13.5px;
-    line-height: 1.65;
-    color: #d4d4d4;
+    line-height: 1.7;
   }
   .ln {
     white-space: pre-wrap;
@@ -175,28 +150,27 @@
   }
   .caret {
     display: inline-block;
-    margin-left: 1px;
-    color: #f59e0b;
-    animation: blink 900ms steps(2, jump-none) infinite;
+    width: 0.6em;
+    height: 1.1em;
+    vertical-align: -0.2em;
+    margin-left: 2px;
+    background: var(--lime);
+    outline: 1px solid var(--fg);
+    animation: pulse 900ms steps(2, jump-none) infinite;
   }
-  @keyframes blink {
+  @keyframes pulse {
     50% { opacity: 0; }
   }
-  .dim { color: #737373; }
-  .ok { color: #22c55e; }
-  .warn { color: #f59e0b; }
-  .bad { color: #ef4444; }
-  .brand {
-    background: linear-gradient(90deg, #f59e0b, #ef4444);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    font-weight: 600;
-  }
+  .dim { color: var(--code-dim); }
+  .ok { color: var(--ok-text); font-weight: 700; }
+  .warn { color: var(--warn); }
+  .bad { color: var(--fail); }
+  .brand { color: var(--code-key); font-weight: 700; }
   .file {
-    color: #60a5fa;
+    color: var(--code-fg);
     text-decoration: underline;
-    text-decoration-color: rgba(96, 165, 250, 0.35);
+    text-decoration-color: var(--lime);
+    text-decoration-thickness: 2px;
     text-underline-offset: 3px;
   }
 </style>

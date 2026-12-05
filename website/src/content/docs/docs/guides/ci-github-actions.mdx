@@ -1,11 +1,11 @@
 ---
 title: CI with GitHub Actions
-description: Wire loadam into a GitHub Actions workflow - smoke on every PR, load nightly.
+description: Run a smoke test on every pull request and a load test every night with GitHub Actions.
 ---
 
-A minimal, opinionated recipe. Drop this in `.github/workflows/loadam.yml`, replace the `TARGET` value, and you're done.
+This guide gives you a simple setup you can copy: a smoke test on every pull request, a nightly load test, and optional contract tests and drift checks. Save the first workflow as `.github/workflows/loadam.yml`, set a `LOADAM_TARGET` repository variable (and an `API_TOKEN` secret if your API needs one), and it's ready to run.
 
-## Smoke on every PR
+## Smoke test on every PR
 
 ```yaml
 name: loadam smoke
@@ -37,8 +37,8 @@ jobs:
           LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
-          npx loadam test ./openapi.yaml --no-interactive --mode smoke --json > result.json
-          cat result.json | jq
+          npx loadam test ./openapi.yaml --no-interactive --mode smoke
+          npx loadam show latest --json > result.json
 
       - name: Render HTML report
         if: always()
@@ -55,7 +55,11 @@ jobs:
           retention-days: 14
 ```
 
-## Nightly load run
+`loadam test` exits with code 1 when a k6 threshold fails, which fails the job. The report and session files are uploaded either way, so you can see what went wrong.
+
+The `cache: npm` line expects a `package-lock.json` in the repo. Remove it if you don't have one.
+
+## Nightly load test
 
 ```yaml
 name: loadam load (nightly)
@@ -77,7 +81,7 @@ jobs:
         env:
           LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
-        run: npx loadam test ./openapi.yaml --no-interactive --mode load --vus 100 --duration 5m
+        run: npx loadam test ./openapi.yaml --no-interactive --mode load
 
       - name: Report
         if: always()
@@ -90,7 +94,11 @@ jobs:
           path: report.html
 ```
 
-## Contract tests in CI
+The generated `load.js` ramps up to 10 virtual users over 75 seconds. For a heavier nightly run, change the `stages` in `load.js`, commit it, and run it with `k6 run` instead of regenerating it each time.
+
+## Contract tests
+
+Add these steps to a job to generate and run the Schemathesis suite:
 
 ```yaml
       - uses: actions/setup-python@v5
@@ -101,27 +109,35 @@ jobs:
           LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
           API_TOKEN: ${{ secrets.API_TOKEN }}
         run: |
-          npx loadam contract ./openapi.yaml --no-interactive
-          cd loadam-out/contract
-          pip install -e .
-          pytest --junit-xml=../../junit.xml
+          pip install "schemathesis>=4,<5" pytest python-dotenv
+          npx loadam contract ./openapi.yaml --run
+
+      - name: Report
+        if: always()
+        run: npx loadam report latest -o contract-report.html
 
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: junit, path: junit.xml }
+        with:
+          name: contract-${{ github.run_id }}
+          path: |
+            contract-report.html
+            loadam-out/sessions/*/contract-junit.xml
 ```
 
-## Drift monitoring
+`loadam contract --run` exits with code 1 when any contract test fails. Point it at a disposable environment: the suite sends writes with generated data.
 
-Schedule `loadam diff` on a cron; fail the job when any `error`-severity item appears.
+## Drift checks
+
+Run `loadam diff` on a schedule and fail the job when it finds an `error`-level mismatch. `--fail-on never` stops loadam from exiting early, so the script can write the report before it fails the job.
 
 ```yaml
       - name: Drift check
         env:
           LOADAM_TARGET: ${{ vars.LOADAM_TARGET }}
         run: |
-          npx loadam diff ./openapi.yaml --json > drift.json
-          errors=$(jq '.summary.errors' drift.json)
+          npx loadam diff ./openapi.yaml --fail-on never --json > drift.json
+          errors=$(jq '.counts.error' drift.json)
           if [ "$errors" -gt 0 ]; then
             echo "::error::$errors drift errors detected"
             npx loadam report latest -o drift-report.html
@@ -129,7 +145,9 @@ Schedule `loadam diff` on a cron; fail the job when any `error`-severity item ap
           fi
 ```
 
+If you don't need the report, `npx loadam diff ./openapi.yaml` on its own is enough. It exits with code 1 when there are errors.
+
 ## Related
 
-- [`loadam test`](/docs/commands/test) - command reference.
-- [Session archive](/docs/concepts/session-archive) - the artifact you upload.
+- [`loadam test`](/docs/commands/test): all the flags.
+- [Session archive](/docs/concepts/session-archive): what's in the folder you upload.

@@ -1,9 +1,9 @@
 ---
 title: Quick start
-description: Compile your first OpenAPI spec with loadam in under a minute.
+description: Install loadam, point it at your OpenAPI spec, and run your first load test.
 ---
 
-loadam is a single npm binary. Install it, point it at an OpenAPI spec, then choose which rig(s) you want: **k6** load test, **Schemathesis** contract suite, **MCP** server, or a live-API **drift** report.
+loadam is a single npm package. You install it, point it at your OpenAPI spec, and pick what you want generated: a **k6** load test, a **Schemathesis** contract test suite, an **MCP** server, or a **drift** report that compares a live API with the spec.
 
 ## 1. Install
 
@@ -11,48 +11,48 @@ loadam is a single npm binary. Install it, point it at an OpenAPI spec, then cho
 npm i -g loadam
 ```
 
-Or run without installing:
+You can also run it without installing:
 
 ```bash
 npx loadam <command>
 ```
 
-Requires **Node.js 20+**. The generated rigs have their own runtimes: **k6** for load, **Python 3.10+** for contract, **Node.js 20+** for MCP.
+loadam needs **Node.js 20+**. The generated code has its own requirements: load tests need **k6**, contract tests need **Python 3.10+**, and the MCP server needs **Node.js 20+**.
 
-## 2. Inspect the spec
+## 2. Check what loadam sees in your spec
 
 ```bash
 loadam init ./openapi.yaml
 ```
 
-Writes `loadam.ir.json` - the intermediate representation every other command consumes. Prints a resource-graph tree so you can see the inferred `Pet → Order → User` relationships.
+This writes `loadam.ir.json`, loadam's internal model of your API. It also prints the resources it found and how they depend on each other, so you can check it understood your spec before you generate anything.
 
-## 3. Compile + run a k6 smoke
+## 3. Generate and run a smoke test
 
 ```bash
 loadam test ./openapi.yaml --target https://api.example.com
 ```
 
-Interactive by default: prompts for any auth env vars declared in the spec, writes a real `.env` (mode 0600), and offers to run the smoke test immediately. Pass `--no-interactive` for CI.
+In a terminal, loadam asks for any credentials your spec's security schemes need and saves them to a `.env` file that only you can read (mode `0600`). Then it asks whether to run a smoke test, a load test, both, or nothing yet. In CI, pass `--no-interactive` and choose with `--mode`.
 
-Emits an 8-file k6 rig to `./loadam-out/k6/` and archives the run to `./loadam-out/sessions/<id>/`.
+The load test lands in `./loadam-out/k6/` as eight files, and the run is saved under `./loadam-out/sessions/<id>/`.
 
-## 4. Render the HTML report
+## 4. Open the HTML report
 
 ```bash
 loadam report latest --open
 ```
 
-One self-contained HTML file - no CDN calls, no runtime deps. Per-endpoint sidebar with p95 and status distribution, filter chips (All · Failed · Flaky · Passed), and a three-tier overall status. Safe to attach to a CI job or drop in Slack.
+The report is one HTML file with no external scripts, stylesheets, or fonts. It shows p95 latency and status codes for each endpoint, lets you filter by Failed, Flaky, or Passed, and gives the run an overall status. You can attach it to a CI job or share it in Slack.
 
-## 5. Generate a contract suite
+## 5. Generate contract tests
 
 ```bash
-loadam contract ./openapi.yaml --target https://api.example.com
-cd loadam-out/contract && pip install -e . && pytest
+pip install "schemathesis>=4,<5" pytest python-dotenv
+loadam contract ./openapi.yaml --target https://staging.example.com --run
 ```
 
-Property-based fuzzing over every declared operation via [Schemathesis](https://schemathesis.readthedocs.io).
+[Schemathesis](https://schemathesis.readthedocs.io) sends generated requests to every operation in your spec and checks that the responses match what the spec promises. It also creates, reads, updates, and deletes resources with real IDs to catch bugs like data that's still there after a delete. The suite sends writes, so use a disposable environment. Without `--run`, loadam only writes the pytest project for you to run yourself.
 
 ## 6. Generate an MCP server
 
@@ -62,37 +62,37 @@ cd loadam-out/mcp && npm install && node bin.js       # stdio
 node bin.js --http                                    # streamable HTTP
 ```
 
-Read-only by default. Opt into mutating operations with `--writes`. See [Commands / mcp](/docs/commands/mcp) to wire it into Claude Desktop, Cursor, or any MCP client.
+The server only exposes read operations unless you pass `--writes`. To connect it to Claude Desktop, Cursor, or another MCP client, see [Commands / mcp](/docs/commands/mcp).
 
-## 7. Detect drift
+## 7. Check for drift
 
 ```bash
 loadam diff ./openapi.yaml --target https://api.example.com -o drift.md
 ```
 
-Probes the live API and reports every spec-vs-reality mismatch, severity-graded.
+loadam calls your live API and writes a Markdown report of every place the responses don't match the spec, sorted by severity.
 
 ## Where to next
 
-- [The IR](/docs/concepts/ir) - the shape every compiler consumes.
-- [Session archive](/docs/concepts/session-archive) - how loadam remembers past runs.
-- [HTML report](/docs/concepts/html-report) - reading the artifact.
-- [CI with GitHub Actions](/docs/guides/ci-github-actions) - wire it into your pipeline.
+- [The IR](/docs/concepts/ir): the model of your API that every command works from.
+- [Session archive](/docs/concepts/session-archive): how loadam keeps a record of past runs.
+- [HTML report](/docs/concepts/html-report): what each part of the report means.
+- [CI with GitHub Actions](/docs/guides/ci-github-actions): run loadam in your pipeline.
 
 ## Set `LOADAM_TARGET` once
 
-Skip `--target` on every command:
+If you're always testing the same environment, export it so you can leave out `--target`:
 
 ```bash
 export LOADAM_TARGET=https://staging.api.example.com
 loadam test ./openapi.yaml
 ```
 
-Precedence: `--target` flag beats `LOADAM_TARGET`, which beats none.
+A `--target` flag wins over `LOADAM_TARGET`. If neither is set, loadam uses the first server URL in your spec.
 
 ## JSON output for CI
 
-Every command supports `--json`:
+The generating and archive commands accept `--json`. They print a single JSON object to stdout, so you can pipe it into `jq`:
 
 ```bash
 loadam test ./openapi.yaml --no-interactive --json | jq .sessionId

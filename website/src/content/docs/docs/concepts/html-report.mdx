@@ -1,53 +1,56 @@
 ---
 title: HTML report
-description: One file, no CDN. Per-endpoint sidebar, filter chips, three-tier status.
+description: What each part of the loadam report shows, and how to get the data back out of it.
 ---
 
-`loadam report` renders any archived session as a **single self-contained HTML file**. No external CDNs, no runtime JS dependencies, no fonts pulled at load time. Safe to attach to a CI artifact store, drop in Slack, or scp to a colleague.
+`loadam report` turns any saved run into **one self-contained HTML file**. It doesn't pull scripts, styles, or fonts from anywhere, so it opens the same way from a CI artifact, a Slack message, or a file someone copied to you.
 
-## Anatomy
+## What's on the page
 
-- **Brand row** - mark + wordmark, gradient amber → red matching the CLI banner.
-- **Header** - spec title, target URL, command, duration, overall status chip.
-- **Summary cards** - p95, request count, error rate, threshold counts.
-- **Per-endpoint sidebar** - every operation in the spec, colored by state, with live p95 and status-code distribution bars (1xx/2xx/3xx/4xx/5xx).
-- **Filter chips** - All / Failed / Flaky / Passed. Pure CSS `:checked ~ sibling`, zero JS.
-- **Threshold panel** - breached thresholds with collapsible `+N more` for long lists.
-- **Drift Markdown** - verbatim when the session is a `loadam diff`.
-- **Run details** - flags (redacted), env vars used, spec SHA256, IR digest.
-- **Footer** - loadam version + repo link.
+- **Brand row**: the loadam logo, in the same amber-to-red gradient as the CLI banner.
+- **Header**: spec title, target URL, command, start time, duration, and the overall status chip. Buttons let you download the report, download the raw data as JSON, or print.
+- **Summary cards**: p95 latency, request count, request rate, and failure rate for each k6 run.
+- **Endpoint sidebar**: every operation in the spec, colored by status, with its p95 and a bar of status codes (1xx/2xx/3xx/4xx/5xx). Click one to see its details.
+- **Filters**: All, Failed, Flaky, Passed. They use CSS (`:checked ~ sibling`) and need no JavaScript.
+- **Thresholds**: which thresholds passed and which failed. Long lists collapse behind `+N more`.
+- **Drift findings**: the drift report as written, for `loadam diff` runs.
+- **Contract failures**: each failing test with Schemathesis' output, for `loadam contract --run` runs.
+- **Run details**: session ID, spec path, spec SHA-256, IR digest, env var names, and the flags used (secret-looking ones redacted).
+- **Footer**: the loadam version and a link to the repo.
 
-## Overall status tiers
+## Overall status
 
-Replaces the old binary pass/fail framing:
+A run isn't just pass or fail. The report puts it in one of three tiers based on pass rate:
 
-| Tier      | Pass rate    | Header framing                              |
+| Status    | Pass rate    | What the header says                        |
 | --------- | ------------ | ------------------------------------------- |
-| `passed`  | ≥ 99%        | Green chip. "All good."                     |
-| `flaky`   | ≥ 95%        | Amber chip. "Issues to investigate."        |
-| `failed`  | < 95%        | Red chip. "Why this failed."                |
+| `passed`  | ≥ 99%        | Green chip.                                 |
+| `flaky`   | 95% to 99%   | Amber chip, "Issues to investigate."        |
+| `failed`  | < 95%        | Red chip, "Why this failed."                |
 
-## Per-endpoint sub-metrics
+So a run where most endpoints are fine and a few are slow reads as flaky, not as a flat failure.
 
-Generated k6 scripts emit two loadam-specific sub-metrics tagged with `name` and `bucket`:
+## Per-endpoint metrics
 
-- `loadam_op_latency` - Trend, feeds the sidebar p95.
-- `loadam_op_status` - Counter of status-code buckets.
+The generated k6 scripts record two extra metrics, tagged with `name` and `bucket`:
 
-Sentinel thresholds force k6 to surface these in `--summary-export`. The report parses them, and defensively filters them out of the failing-thresholds count. See the v0.2.4 [CHANGELOG entry](https://github.com/DesmondSanctity/loadam/blob/main/CHANGELOG.md#024---2026-05-02) for the reasoning.
+- `loadam_op_latency`: a Trend of response time per operation. It feeds the sidebar p95.
+- `loadam_op_status`: a Counter of status-code buckets per operation.
 
-## Zero-CDN guarantee
+k6 only writes tagged sub-metrics to `--summary-export` if a threshold refers to them. So the scripts add placeholder thresholds that always pass. The report reads those metrics and leaves the placeholder thresholds out of its pass and fail counts. The [v0.2.4 changelog entry](https://github.com/DesmondSanctity/loadam/blob/main/CHANGELOG.md#024---2026-05-02) explains the details.
 
-- No `<script src>` to external hosts.
+## No external requests
+
+- No `<script src>` pointing at another host.
 - No `<link href>` to external stylesheets or fonts.
-- All charts are inline SVG.
-- The inlined data payload escapes `</script>` sequences so a hostile flag value can't break out of its tag.
+- Charts are inline SVG.
+- The embedded data escapes `</script>`, so a strange flag value can't break out of its tag.
 
-Verified by a test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test).
+A test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test) checks this.
 
-## Extracting structured data
+## Getting the data out
 
-The report inlines its data as JSON so downstream tooling can consume it without re-parsing k6/drift output:
+The report embeds its data as JSON, so your own tools can read it without parsing k6 or drift output again:
 
 ```html
 <script type="application/json" id="loadam-data">
@@ -59,11 +62,9 @@ The report inlines its data as JSON so downstream tooling can consume it without
 const data = JSON.parse(document.getElementById("loadam-data")!.textContent!);
 ```
 
-## See it live
-
-An example report - generated against the live Swagger Petstore - is committed under [`examples/demo/`](https://github.com/DesmondSanctity/loadam/tree/main/examples/demo).
+The **Data** button in the header downloads the same JSON.
 
 ## Related
 
-- [`loadam report`](/docs/commands/report) - command reference.
-- [Session archive](/docs/concepts/session-archive) - where the report reads from.
+- [`loadam report`](/docs/commands/report): the command and its flags.
+- [Session archive](/docs/concepts/session-archive): where the report gets its data.

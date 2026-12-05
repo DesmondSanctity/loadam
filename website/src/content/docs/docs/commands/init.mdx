@@ -1,56 +1,65 @@
 ---
 title: loadam init
-description: Parse an OpenAPI spec into loadam's intermediate representation.
+description: Parse your OpenAPI spec and see what loadam found in it before you generate anything.
 ---
 
-`loadam init <spec>` parses your OpenAPI spec, resolves `$ref`s, infers the resource graph, and writes `loadam.ir.json` - the intermediate representation every other command consumes.
+`loadam init <spec>` reads your OpenAPI spec and writes `loadam.ir.json`, loadam's internal model of your API (the [IR](/docs/concepts/ir)). It also prints the resources it found and how they relate. Run it first when you want to check that loadam understood your spec.
 
 ## Usage
 
 ```bash
 loadam init ./openapi.yaml
 loadam init ./openapi.yaml -o ./my-ir.json
-loadam init ./openapi.yaml --json | jq .meta.title
+loadam init ./openapi.yaml --json | jq .operations
 ```
 
 ## Flags
 
-| Flag             | Default            | Description                                    |
-| ---------------- | ------------------ | ---------------------------------------------- |
-| `-o, --out`      | `./loadam.ir.json` | Output path for the IR.                        |
-| `--json`         | off                | Print a machine-readable summary to stdout.    |
-| `--no-graph`     | off                | Skip resource-graph inference (faster).        |
-| `--no-tree`      | off                | Suppress the resource-graph tree printout.     |
+| Flag                   | Default            | Description                                                                 |
+| ---------------------- | ------------------ | --------------------------------------------------------------------------- |
+| `-o, --output <path>`  | `./loadam.ir.json` | Where to write the IR.                                                      |
+| `--no-tree`            | off                | Don't print the resource tree.                                              |
+| `--config <path>`      | see below          | A `loadam.config.json` with corrections to the inferred resources.          |
+| `--json`               | off                | Print a single JSON summary to stdout instead of the normal output.         |
+
+If you don't pass `--config`, loadam looks for `loadam.config.json` in the current directory, then next to the spec. See [Resource graph](/docs/concepts/resource-graph#correct-it) for what goes in it.
 
 ## What it does
 
-1. Loads the spec (YAML or JSON).
-2. Resolves `$ref`s - external files supported.
-3. Normalises paths, operations, params, request bodies, responses.
-4. Runs [resource-graph inference](/docs/concepts/resource-graph) - inspects path segments, naming, and `$ref` topology to build a parent/child graph.
-5. Validates the result against the [IR Zod schema](/docs/concepts/ir).
-6. Writes `loadam.ir.json` (or `-o` path).
+1. Loads the spec. YAML and JSON both work.
+2. Resolves `$ref`s.
+3. Converts paths, operations, parameters, request bodies, and responses into the IR.
+4. Works out the [resource graph](/docs/concepts/resource-graph): which resources exist, which operations create, read, update, or delete them, and which resources depend on others.
+5. Applies your `loadam.config.json`, if there is one.
+6. Validates the result against the [IR schema](/docs/concepts/ir).
+7. Writes `loadam.ir.json` (or the path you gave with `-o`).
 
 ## Example output
 
 ```
-loadam v0.2.4 · petstore.openapi.yaml
-✓ 4 paths · 6 operations · 3 resources
-✓ resource graph:
-    Pet
-    ├── Order
-    └── User (author)
-✓ wrote loadam.ir.json (12 KB)
+Parsing OpenAPI spec: /work/petstore.openapi.yaml
+Wrote /work/loadam.ir.json
+  3 operations  ·  3 schemas  ·  1 auth profile(s)
+  1 resource kind(s)  ·  0 edge(s)
+
+Pet  (id)
+    create:  createPets
+    read:    showPetById
+    list:    listPets
 ```
+
+When a resource depends on another one, its entry ends with a `depends on:` line naming the parent.
 
 ## When to use it
 
-- Sanity-check what loadam sees in your spec before running the heavier commands.
-- Feed the IR into custom tooling - the JSON schema is [stable and versioned](/docs/concepts/ir).
-- Debug polymorphic or nested specs by inspecting the resolved shape.
+- Check what loadam sees in your spec before you run the heavier commands.
+- Feed the IR into your own scripts. The [schema is versioned](/docs/concepts/ir#versioning).
+- Debug specs with deep nesting or polymorphism by looking at how loadam resolved them.
+
+The other commands parse the spec themselves. They don't read `loadam.ir.json`, so you never have to run `init` first.
 
 ## Related
 
-- [`loadam test`](/docs/commands/test) - consumes the IR to emit a k6 rig.
-- [`loadam mcp`](/docs/commands/mcp) - consumes the IR to emit an MCP server.
-- [Resource graph](/docs/concepts/resource-graph) - how the parent/child inference works.
+- [`loadam test`](/docs/commands/test): generates a k6 load test from the same model.
+- [`loadam mcp`](/docs/commands/mcp): generates an MCP server from the same model.
+- [Resource graph](/docs/concepts/resource-graph): how loadam works out the relationships.

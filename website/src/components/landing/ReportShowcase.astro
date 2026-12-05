@@ -1,187 +1,91 @@
 ---
 import ReportPreview from "~/components/islands/ReportPreview.svelte";
+
+const notes = [
+  {
+    k: "Per endpoint",
+    v: "p95 latency and status codes for every route, so you know exactly where it hurts.",
+  },
+  {
+    k: "Pass, flaky, fail",
+    v: "Passed is 99% or better. Flaky is 95% or better. Anything lower fails.",
+  },
+  {
+    k: "History built in",
+    v: "Every run is saved. loadam history lists them and loadam show opens one.",
+  },
+];
 ---
 
-<section class="showcase">
+<section class="section">
   <div class="container">
-    <div class="showcase__head">
-      <span class="tag">The artifact</span>
-      <h2>The report is a real thing. Not a screenshot.</h2>
-      <p>
-        <code>loadam report</code> writes a single self-contained HTML file. No CDN calls, no fonts
-        fetched at runtime, no JS dependencies. Attach it to a CI job, drop it in Slack, or ship it
-        to gh-pages.
+    <div class="section__head">
+      <span class="label">Reports</span>
+      <h2>Every run ends with a report you can share.</h2>
+      <p class="lede">
+        <code>loadam report</code> writes a single HTML file that works offline, for load tests,
+        contract runs, and drift checks. Attach it to a CI job, drop it in Slack, or open it next
+        week to compare.
       </p>
     </div>
 
-    <div class="showcase__frame">
-      <div class="showcase__chrome">
-        <span class="dot dot--r"></span>
-        <span class="dot dot--y"></span>
-        <span class="dot dot--g"></span>
-        <div class="showcase__url">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M11 6.5A2.5 2.5 0 008.5 4H7v1h1.5a1.5 1.5 0 010 3H7v1h1.5A2.5 2.5 0 0011 6.5zM5 6.5A2.5 2.5 0 017.5 4H9v1H7.5a1.5 1.5 0 100 3H9v1H7.5A2.5 2.5 0 015 6.5zM6 6h4v1H6V6z"/>
-          </svg>
-          file://loadam-out/sessions/20260701-abc12/report.html
-        </div>
-        <span class="showcase__meta">18 KB · offline</span>
+    <div class="shot">
+      <div class="window__bar shot__bar">
+        <span>loadam-out/sessions/2026-07-01T12-15-00-load-petstore/report.html</span>
+        <span class="shot__meta">18 KB · offline</span>
       </div>
-      <div class="showcase__body">
-        <ReportPreview client:visible />
-      </div>
+      <ReportPreview client:visible />
     </div>
 
-    <div class="showcase__notes">
-      <div class="note">
-        <div class="note__k">Per-endpoint sidebar</div>
-        <div class="note__v">Live p95 + 1xx/2xx/3xx/4xx/5xx status bars, from tagged k6 sub-metrics.</div>
-      </div>
-      <div class="note">
-        <div class="note__k">Three-tier status</div>
-        <div class="note__v"><code>passed</code> ≥ 99% · <code>flaky</code> ≥ 95% · <code>failed</code> &lt; 95%.</div>
-      </div>
-      <div class="note">
-        <div class="note__k">Zero-CDN guarantee</div>
-        <div class="note__v">Verified by a test in <code>packages/report</code>.</div>
-      </div>
-    </div>
+    <dl class="cells notes">
+      {notes.map((n) => (
+        <div class="note">
+          <dt>{n.k}</dt>
+          <dd>{n.v}</dd>
+        </div>
+      ))}
+    </dl>
   </div>
 </section>
 
 <style>
-  .showcase {
-    padding: 96px 0;
-    border-top: 1px solid var(--border);
-    background:
-      radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.07), transparent 60%);
-  }
-  .showcase__head {
-    max-width: 720px;
-    margin-bottom: 40px;
-  }
-  .tag {
-    display: inline-block;
-    padding: 3px 10px;
-    border: 1px solid var(--border-strong);
-    background: var(--bg-elev);
-    color: var(--fg-muted);
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    margin-bottom: 14px;
-  }
-  h2 {
-    font-size: clamp(26px, 3.2vw, 36px);
-    letter-spacing: -0.02em;
-  }
-  .showcase__head p {
-    margin-top: 10px;
-    color: var(--fg-muted);
-    max-width: 640px;
-  }
-  .showcase__head code {
-    font-family: var(--font-mono);
-    font-size: 0.92em;
-    background: var(--bg-elev);
+  .lede code {
+    font-size: 0.9em;
     padding: 1px 6px;
-    border-radius: 4px;
-    border: 1px solid var(--border);
+    background: var(--bg-2);
+    border: 1px solid var(--line-soft);
+    color: var(--fg);
   }
-  .showcase__frame {
-    border: 1px solid var(--code-border-strong);
-    border-radius: 12px;
-    overflow: hidden;
-    background: var(--code-bg);
-    box-shadow: 0 40px 100px -30px rgba(0, 0, 0, 0.5);
-  }
-  .showcase__chrome {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    background: var(--code-bg-elev);
-    border-bottom: 1px solid var(--code-border);
-  }
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-  }
-  .dot--r { background: #ef4444; }
-  .dot--y { background: #f59e0b; }
-  .dot--g { background: #22c55e; }
-  .showcase__url {
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    max-width: 560px;
-    margin: 0 auto;
-    padding: 5px 12px;
-    background: var(--code-bg);
-    border: 1px solid var(--code-border);
-    border-radius: 6px;
+  .shot {
+    border: 1px solid var(--line);
+    border-bottom: 0;
     font-family: var(--font-mono);
-    font-size: 11.5px;
-    color: var(--code-fg-muted);
+  }
+  .shot__bar {
+    background: var(--bg-2);
+  }
+  .shot__meta {
+    margin-left: auto;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .showcase__url svg {
-    color: var(--code-fg-dim);
-    flex-shrink: 0;
-  }
-  .showcase__meta {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--code-fg-dim);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .showcase__body {
-    padding: 24px;
-    background:
-      linear-gradient(180deg, var(--code-bg) 0%, #0a0a0a 100%);
-  }
-  .showcase__notes {
-    margin-top: 24px;
-    display: grid;
+  .notes {
     grid-template-columns: repeat(3, 1fr);
-    gap: 16px;
+    margin: 0;
   }
   .note {
-    padding: 14px 16px;
-    background: var(--bg-elev);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    padding: 24px 28px;
   }
-  .note__k {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--brand-amber);
+  .note dt {
+    font-weight: 700;
     margin-bottom: 6px;
   }
-  .note__v {
-    font-size: 13px;
-    color: var(--fg-muted);
-  }
-  .note__v code {
-    font-family: var(--font-mono);
-    font-size: 0.92em;
-    background: var(--bg);
-    padding: 1px 5px;
-    border-radius: 3px;
-    border: 1px solid var(--border);
+  .note dd {
+    margin: 0;
+    color: var(--fg-2);
+    font-size: 15px;
   }
   @media (max-width: 860px) {
-    .showcase__notes { grid-template-columns: 1fr; }
-    .showcase__url { max-width: none; }
-    .showcase__meta { display: none; }
+    .notes { grid-template-columns: 1fr; }
+    .shot__bar > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
 </style>

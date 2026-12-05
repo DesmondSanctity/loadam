@@ -10,11 +10,13 @@ export default defineConfig({
     starlight({
       title: "loadam",
       description:
-        "Point loadam at an OpenAPI spec. Get a working k6 load test, a Schemathesis contract suite, and an MCP server.",
+        "Point loadam at your OpenAPI spec and get load tests, contract tests, and an MCP server as plain code you own.",
       logo: {
-        src: "./src/assets/mark.svg",
+        light: "./src/assets/mark-light.svg",
+        dark: "./src/assets/mark-dark.svg",
         replacesTitle: false,
       },
+      favicon: "/favicon.svg",
       social: {
         github: "https://github.com/DesmondSanctity/loadam",
       },
@@ -43,6 +45,7 @@ export default defineConfig({
             { label: "Resource graph", link: "/docs/concepts/resource-graph" },
             { label: "Session archive", link: "/docs/concepts/session-archive" },
             { label: "HTML report", link: "/docs/concepts/html-report" },
+            { label: "Accuracy", link: "/docs/concepts/accuracy" },
           ],
         },
         {

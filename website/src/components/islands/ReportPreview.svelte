@@ -81,152 +81,130 @@
   </ul>
 
   <div class="report__foot">
-    <span class="dim">Fake data - real reports come from <code>loadam report</code>.</span>
+    <span class="dim">Sample data. Real reports come from <code>loadam report</code>.</span>
   </div>
 </div>
 
 <style>
   .report {
-    background: #0f0f0f;
-    border: 1px solid #262626;
-    border-radius: 12px;
-    padding: 18px;
-    font-family: var(--font-sans, system-ui, sans-serif);
-    color: #f5f5f5;
+    background: var(--bg);
+    color: var(--fg);
+    padding: 24px;
+    font-family: var(--font-sans);
   }
   .report__head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
   }
   .report__eyebrow {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     font-size: 11px;
-    color: #737373;
-    letter-spacing: 0.1em;
+    color: var(--fg-3);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    margin-bottom: 4px;
+    margin-bottom: 6px;
   }
   .report__title {
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
   }
   .report__chip {
-    background: linear-gradient(90deg, #f59e0b, #ef4444);
-    color: #0a0a0a;
-    font-weight: 600;
+    background: var(--warn);
+    color: #000;
+    border: 1px solid #000;
+    font-weight: 700;
     font-size: 12px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    font-family: var(--font-mono, monospace);
+    padding: 5px 10px;
+    font-family: var(--font-mono);
+    white-space: nowrap;
   }
   .report__filters {
     display: flex;
-    gap: 8px;
-    margin-bottom: 12px;
+    gap: 0;
+    margin-bottom: 16px;
     flex-wrap: wrap;
+    border: 1px solid var(--line);
+    width: fit-content;
   }
   .chip {
-    background: #171717;
-    border: 1px solid #262626;
-    color: #a3a3a3;
-    padding: 4px 10px;
-    border-radius: 999px;
+    background: var(--bg);
+    border: 0;
+    border-right: 1px solid var(--line);
+    color: var(--fg-2);
+    padding: 7px 14px;
     font-size: 12px;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     cursor: pointer;
     text-transform: capitalize;
   }
-  .chip:hover {
-    color: #f5f5f5;
-  }
+  .chip:last-child { border-right: 0; }
+  .chip:hover { color: var(--fg); background: var(--bg-2); }
   .chip.active {
-    color: #0a0a0a;
-    background: linear-gradient(90deg, #f59e0b, #ef4444);
-    border-color: transparent;
-    font-weight: 600;
+    background: var(--lime);
+    color: var(--lime-ink);
+    font-weight: 700;
   }
-  .chip__n {
-    opacity: 0.7;
-    margin-left: 4px;
-  }
+  .chip__n { opacity: 0.6; margin-left: 4px; }
   .report__list {
     list-style: none;
     padding: 0;
     margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    border-top: 1px solid var(--line-soft);
   }
   .row {
     display: grid;
-    grid-template-columns: 10px 56px 1fr auto 120px;
+    grid-template-columns: 10px 60px 1fr auto 140px;
     align-items: center;
-    gap: 12px;
-    padding: 8px 10px;
-    background: #131313;
-    border: 1px solid transparent;
-    border-radius: 6px;
+    gap: 14px;
+    padding: 11px 4px;
+    border-bottom: 1px solid var(--line-soft);
     font-size: 13px;
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
   }
-  .row:hover {
-    border-color: #262626;
-  }
+  .row:hover { background: var(--bg-2); }
   .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #404040;
+    width: 9px;
+    height: 9px;
+    background: var(--bg-3);
+    outline: 1px solid var(--line);
   }
-  .row[data-state="ok"] .dot { background: #22c55e; }
-  .row[data-state="warn"] .dot { background: #f59e0b; }
-  .row[data-state="bad"] .dot { background: #ef4444; }
+  .row[data-state="ok"] .dot { background: var(--ok); }
+  .row[data-state="warn"] .dot { background: var(--warn); }
+  .row[data-state="bad"] .dot { background: var(--fail); }
   .method {
-    font-weight: 600;
+    font-weight: 700;
     font-size: 11px;
     letter-spacing: 0.04em;
+    color: var(--fg-2);
   }
-  .m-get { color: #60a5fa; }
-  .m-post { color: #22c55e; }
-  .m-put { color: #f59e0b; }
-  .m-delete { color: #ef4444; }
-  .path {
-    color: #f5f5f5;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .p95 {
-    color: #a3a3a3;
-    font-variant-numeric: tabular-nums;
-  }
+  .path { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .p95 { color: var(--fg-2); text-align: right; }
+  .row[data-state="bad"] .p95 { color: var(--fail); font-weight: 700; }
   .bars {
     display: flex;
-    height: 6px;
-    border-radius: 3px;
-    overflow: hidden;
-    background: #262626;
+    height: 10px;
+    border: 1px solid var(--line);
+    background: var(--bg-2);
   }
-  .bar { display: block; }
-  .b2 { background: #22c55e; }
-  .b4 { background: #f59e0b; }
-  .b5 { background: #ef4444; }
+  .bar { display: block; height: 100%; }
+  .b2 { background: var(--ok); }
+  .b4 { background: var(--warn); }
+  .b5 { background: var(--fail); }
+  .dim { color: var(--fg-3); }
   .report__foot {
-    margin-top: 14px;
-    text-align: center;
+    margin-top: 16px;
     font-size: 12px;
   }
-  .dim {
-    color: #737373;
+  .report__foot code {
+    font-family: var(--font-mono);
+    color: var(--fg);
   }
-  .dim code {
-    color: #a3a3a3;
-    background: #171717;
-    padding: 1px 6px;
-    border-radius: 4px;
-    font-size: 11.5px;
+  @media (max-width: 640px) {
+    .row { grid-template-columns: 10px 52px 1fr auto; }
+    .bars { display: none; }
   }
 </style>

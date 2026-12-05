@@ -1,59 +1,83 @@
 ---
 title: Resource graph
-description: How loadam infers parent/child relationships between resources in your API.
+description: How loadam works out which resources your API has and which ones depend on others.
 ---
 
-The **resource graph** is loadam's guess at how your API's resources relate - which ones create which others, which live nested under which. It's used to order requests in the k6 rig and curate MCP tools.
+The **resource graph** is loadam's best guess at how the resources in your API relate to each other: which operations create, read, update, and delete each resource, and which resources need another one to exist first. loadam uses it to order requests in the k6 load test, to fill IDs with real values, and to add links for stateful contract tests.
 
-## Why infer it
+## Why loadam has to guess
 
-Most OpenAPI specs don't declare relationships. They have paths, operations, schemas - but no explicit statement that `POST /pets` produces the ID `GET /pets/{id}` expects, or that `Order` belongs to `Pet`. The k6 rig needs that information to send requests in an order that actually returns 2xx.
+Most OpenAPI specs don't spell out relationships. They list paths, operations, and schemas, but nothing says that `POST /pets` returns the ID that `GET /pets/{petId}` needs, or that an order belongs to a pet. A load test that sends requests in the wrong order, or with made-up IDs, mostly gets 404s back. So loadam infers the relationships itself.
 
-## How the heuristic works
+## How it works
 
-The graph inference in [`@loadam/graph`](https://github.com/DesmondSanctity/loadam/tree/main/packages/graph) uses three signals in order:
+The inference in [`@loadam/graph`](https://github.com/DesmondSanctity/loadam/tree/main/packages/graph) is a set of plain rules, with no AI involved:
 
-1. **Path segments.** `/pets/{petId}/orders` implies `Order` is a child of `Pet`.
-2. **Naming.** A schema `Order` with a field `petId` referencing `Pet.id` (via `$ref` or naming) is treated as a foreign key.
-3. **`$ref` topology.** Request bodies and response schemas that reference each other feed back into the graph.
+1. **Path shape.** A path that ends in a parameter, like `/pets/{petId}`, is about one item (read, update, delete). A path that doesn't, like `/pets`, is about the collection (list, create). The resource name comes from the last collection segment, made singular: `pets` becomes `Pet`.
+2. **ID field.** loadam looks at the response schema to find the resource's ID field. It prefers `id`, then `uuid`, then a field ending in `_id`.
+3. **Nesting.** `/pets/{petId}/orders` means `Order` depends on `Pet`.
+4. **Fields in request bodies.** A body field that refers to another resource also creates a dependency. loadam checks, in order:
+   - an explicit `x-loadam-ref: "Pet"` on the property in your spec;
+   - the field's name: `petId`, `pet_id`, or just `pet`;
+   - the field's description, when the name gives nothing away: a `buyer` field described as "The customer placing the order" refers to `Customer`. It only counts when exactly one known resource is named.
 
-Ambiguous cases fall back to no edge - the graph errs on the side of leaving relationships out rather than inventing them.
+When the rules can't decide, loadam leaves the relationship out instead of making one up.
 
-## Render it
+## See it
 
 ```bash
 loadam init ./openapi.yaml
 # prints, e.g.:
-# Pet
-# ├── Order
-# └── User (author)
+# Pet  (id)
+#     create:  createPets
+#     read:    showPetById
+#     list:    listPets
+# Order  (id)
+#     create:  createOrder
+#     depends on: Pet
 ```
 
-Or programmatically:
+Or from code:
 
 ```ts
 import { renderGraphTree } from "@loadam/graph";
 
-console.log(renderGraphTree(ir.graph));
+console.log(renderGraphTree(ir));
 ```
 
-## What it enables
+## What it's used for
 
-- **k6 flow.js** walks the graph so `create → read → update → delete` on children happens after the parents exist.
-- **Stateful faker** uses the graph to seed foreign-key fields from IDs of previously-created parents, not random UUIDs.
-- **MCP tool curation** groups tools by resource so an agent sees `pet.list`, `pet.get`, `pet.create` before `order.*`.
+- **Request order in k6.** `flow.js` handles parent resources before their children, and for each resource runs list, then create, read, update, and delete. That way it creates real entities and reuses the IDs the API returns.
+- **Real IDs in request bodies.** When a body field refers to another resource, the k6 test fills it with the ID of one it already created, not a random value.
+- **Stateful contract tests.** `loadam contract` adds OpenAPI links based on the graph, so Schemathesis can chain create, read, update, and delete calls with real IDs.
 
 ## Limitations
 
-- Deep polymorphism (`oneOf` / `discriminator`) may confuse the naming heuristic.
-- Non-noun path segments (`/health`, `/status`) become orphan nodes. That's fine - they don't participate in the flow.
-- Cross-service references aren't inferred.
+- Heavy polymorphism (`oneOf`, `discriminator`) can confuse the naming rules.
+- Paths that aren't nouns, like `/health` or `/status`, don't map to a resource. That's fine. Those operations still run, just after the resource-based ones.
+- References across separate services aren't inferred.
 
-## Override it
+## Correct it
 
-You can hand-author edges by editing `loadam.ir.json` between `init` and downstream commands. Not idiomatic, but supported.
+If loadam gets something wrong, put a `loadam.config.json` in your project. Commands look for it in the current directory, then next to the spec, or you can pass `--config <path>`.
+
+```json
+{
+  "resources":  { "Product": { "idField": "sku" } },
+  "refs":       { "Transfer.from": "Account", "createOrder.buyer": "Customer" },
+  "pathParams": { "acct": "Account" }
+}
+```
+
+- `resources` overrides the ID field of a resource.
+- `refs` says which resource a body field points to. Keys are `<Resource or operationId>.<field>`.
+- `pathParams` says which resource a path parameter refers to, across every operation that uses it.
+
+If an entry names a resource or parameter loadam doesn't know about, the command stops with an error that lists the known names.
+
+Editing `loadam.ir.json` by hand won't change anything, because the other commands parse the spec again each time.
 
 ## Related
 
-- [The IR](/docs/concepts/ir) - where the graph lives.
-- [`loadam test`](/docs/commands/test) - the k6 rig that consumes it.
+- [The IR](/docs/concepts/ir): where the graph is stored.
+- [`loadam test`](/docs/commands/test): the k6 load test that uses it.

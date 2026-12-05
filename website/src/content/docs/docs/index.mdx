@@ -1,38 +1,41 @@
 ---
 title: loadam docs
-description: One OpenAPI spec, three production-grade rigs. Read the quick start.
+description: Turn an OpenAPI spec into a k6 load test, contract tests, and an MCP server. Start with the quick start.
 template: doc
 ---
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
-Welcome. loadam takes an OpenAPI spec and compiles it into three production rigs - plus a session archive and a single-file HTML report. All local. Zero telemetry.
+loadam reads your OpenAPI spec and writes test code you can run, read, and commit. From one spec you can get a k6 load test, a Schemathesis contract test suite, and an MCP server that lets AI agents call your API. It can also check a live API against the spec and tell you where they disagree.
 
-<LinkCard title="Quick start" description="Install loadam and compile your first spec in under a minute." href="/docs/quick-start" />
+Each run is saved locally, and you can turn any run into a single HTML report. Everything happens on your machine. loadam sends no telemetry.
+
+<LinkCard title="Quick start" description="Install loadam and generate your first load test in about a minute." href="/docs/quick-start" />
 
 ## Commands
 
 <CardGrid>
-  <LinkCard title="loadam init" description="Parse spec → IR." href="/docs/commands/init" />
-  <LinkCard title="loadam test" description="Compile + run a k6 rig." href="/docs/commands/test" />
-  <LinkCard title="loadam contract" description="Schemathesis pytest suite." href="/docs/commands/contract" />
-  <LinkCard title="loadam mcp" description="MCP server (stdio + HTTP)." href="/docs/commands/mcp" />
-  <LinkCard title="loadam diff" description="Live drift report." href="/docs/commands/diff" />
-  <LinkCard title="loadam report" description="Single-file HTML report." href="/docs/commands/report" />
+  <LinkCard title="loadam init" description="Parse your spec and see what loadam found." href="/docs/commands/init" />
+  <LinkCard title="loadam test" description="Generate a k6 load test and run it." href="/docs/commands/test" />
+  <LinkCard title="loadam contract" description="Generate a Schemathesis contract test suite." href="/docs/commands/contract" />
+  <LinkCard title="loadam mcp" description="Generate an MCP server for your API." href="/docs/commands/mcp" />
+  <LinkCard title="loadam diff" description="Compare a live API with its spec." href="/docs/commands/diff" />
+  <LinkCard title="loadam report" description="Turn a saved run into an HTML report." href="/docs/commands/report" />
 </CardGrid>
 
 ## Concepts
 
 <CardGrid>
-  <LinkCard title="The IR" description="The shape every compiler consumes." href="/docs/concepts/ir" />
-  <LinkCard title="Resource graph" description="Parent/child relationships loadam infers." href="/docs/concepts/resource-graph" />
-  <LinkCard title="Session archive" description="How runs are stored and diffed." href="/docs/concepts/session-archive" />
-  <LinkCard title="HTML report" description="Reading the artifact." href="/docs/concepts/html-report" />
+  <LinkCard title="The IR" description="The model of your API that every command works from." href="/docs/concepts/ir" />
+  <LinkCard title="Resource graph" description="How loadam works out which resources depend on which." href="/docs/concepts/resource-graph" />
+  <LinkCard title="Session archive" description="Where runs are saved and what's in them." href="/docs/concepts/session-archive" />
+  <LinkCard title="HTML report" description="What each part of the report tells you." href="/docs/concepts/html-report" />
+  <LinkCard title="Accuracy" description="How well loadam reaches your endpoints, and how that's measured." href="/docs/concepts/accuracy" />
 </CardGrid>
 
 ## Guides
 
 <CardGrid>
-  <LinkCard title="CI with GitHub Actions" description="Copy-pasteable workflows." href="/docs/guides/ci-github-actions" />
-  <LinkCard title="Auth profiles" description="Mapping security schemes to env vars." href="/docs/guides/auth-profiles" />
+  <LinkCard title="CI with GitHub Actions" description="Workflows you can copy into your repo." href="/docs/guides/ci-github-actions" />
+  <LinkCard title="Auth profiles" description="How credentials get from your environment into each request." href="/docs/guides/auth-profiles" />
 </CardGrid>
