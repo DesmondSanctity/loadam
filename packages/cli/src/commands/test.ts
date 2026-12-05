@@ -1,6 +1,6 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fromOpenApiFile, parseIR } from "@loadam/core";
+import { type IR, fromOpenApiFile, parseIR } from "@loadam/core";
 import { inferResourceGraph } from "@loadam/graph";
 import { compileK6 } from "@loadam/test-k6";
 import type { Command } from "commander";
@@ -32,7 +32,17 @@ interface TestOptions {
   mode?: string;
   /** Commander binds `--no-interactive` to `opts.interactive = false` (default true). */
   interactive?: boolean;
+  users?: string;
+  /** `--no-preflight` sets this to false. */
+  preflight?: boolean;
 }
+
+/** k6's exit code when a script calls exec.test.abort() — our auth preflight does. */
+const K6_ABORTED = 108;
+/** Peak VUs of the generated load.js. */
+const LOAD_VUS = 10;
+/** Length of the generated load.js, in seconds. */
+const LOAD_SECONDS = 75;
 
 export function registerTestCommand(program: Command): void {
   program
@@ -52,6 +62,11 @@ export function registerTestCommand(program: Command): void {
     )
     .option("--no-interactive", "disable all prompts (CI mode)", false)
     .option("--config <path>", CONFIG_OPTION_HELP)
+    .option(
+      "--users <csv>",
+      "one user per VU: a CSV whose header row names env vars (e.g. API_USER,API_PASS)",
+    )
+    .option("--no-preflight", "skip the auth check k6 runs before sending load")
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runTest));
 }
@@ -64,9 +79,10 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
   const specSource = await readFile(specPath, "utf8");
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
-  await applyUserConfig(ir, specPath, opts.config);
+  const loaded = await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
   out.success(`Parsed ${ir.operations.length} operation${ir.operations.length === 1 ? "" : "s"}`);
+  reportLogin(ir, out);
 
   const fixtureSize = Number.parseInt(opts.fixtureSize ?? "10", 10);
   const seed = Number.parseInt(opts.seed ?? "1", 10);
@@ -87,6 +103,20 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
     const full = resolve(outDir, rel);
     await mkdir(dirname(full), { recursive: true });
     await writeFile(full, contents, "utf8");
+  }
+
+  const usersSrc =
+    opts.users !== undefined
+      ? resolve(opts.users)
+      : loaded?.config.auth?.users
+        ? resolve(dirname(loaded.path), loaded.config.auth.users)
+        : undefined;
+  let users = 0;
+  if (usersSrc) {
+    users = await installUsers(usersSrc, outDir);
+    out.info(
+      `  Users: ${users} from ${usersSrc}${users < LOAD_VUS ? ` (load.js peaks at ${LOAD_VUS} VUs, so some VUs share a user)` : ""}`,
+    );
   }
 
   const fileCount = Object.keys(result.files).length;
@@ -159,7 +189,14 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
   if (!out.json) out.info(`  Session: ${session.id}`);
 
   if (mode !== "skip") {
-    runResult = await maybeRunWithSession({ mode, cwd: outDir, out, session, interactive });
+    runResult = await maybeRunWithSession({
+      mode,
+      cwd: outDir,
+      out,
+      session,
+      interactive,
+      preflight: opts.preflight !== false,
+    });
   } else if (!interactive && !out.json) {
     out.step("");
     out.step("Next steps:");
@@ -196,12 +233,89 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
   });
 
   if (runResult) {
-    if (
+    if (runResult.smokeExit === K6_ABORTED || runResult.loadExit === K6_ABORTED) {
+      // Not a failed test: the credentials were rejected before any load was sent.
+      process.exitCode = 2;
+    } else if (
       (runResult.smokeExit && runResult.smokeExit !== 0) ||
       (runResult.loadExit && runResult.loadExit !== 0)
     ) {
       process.exitCode = 1;
     }
+  }
+}
+
+/** Say how the rig will authenticate when the spec has a login operation. */
+function reportLogin(ir: IR, out: ReturnType<typeof makeOutput>): void {
+  const login = ir.auth.find((p) => p.kind === "login");
+  if (login) {
+    const op = ir.operations.find((o) => o.id === login.operationId);
+    const how = login.source === "config" ? "from loadam.config.json" : "detected in the spec";
+    out.info(
+      `  Login: each VU logs in via ${op ? `${op.method} ${op.path}` : login.operationId} (${how}) and renews its token.`,
+    );
+    return;
+  }
+  const hint = ir.hints.login as { candidates?: string[]; reason?: string } | undefined;
+  if (!hint?.candidates?.length) return;
+  out.info(
+    `  Possible login operation(s): ${hint.candidates.join(", ")}, not used: ${hint.reason}.`,
+  );
+  out.info(
+    `  To log in for tokens, add to loadam.config.json: { "auth": { "login": { "operation": "${hint.candidates[0]}", "body": { "email": "\${API_USER}", "password": "\${API_PASS}" }, "token": "token" } } }`,
+  );
+}
+
+/** Copy a users CSV into the rig as users.csv. Returns the number of users. */
+async function installUsers(src: string, outDir: string): Promise<number> {
+  let text: string;
+  try {
+    text = await readFile(src, "utf8");
+  } catch {
+    throw new Error(`--users: cannot read ${src}`);
+  }
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length < 2)
+    throw new Error(`--users: ${src} needs a header row of env var names and at least one user`);
+  const header = lines[0]!.split(",").map((h) => h.trim());
+  const bad = header.find((h) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(h));
+  if (bad !== undefined)
+    throw new Error(`--users: header "${bad}" is not an env var name (e.g. API_USER,API_PASS)`);
+  await copyFile(src, join(outDir, "users.csv"));
+  return lines.length - 1;
+}
+
+/** Seconds until a JWT expires, or undefined when the value isn't a JWT with exp. */
+export function jwtSecondsLeft(token: string, now = Date.now()): number | undefined {
+  const parts = token.split(".");
+  if (parts.length !== 3) return undefined;
+  try {
+    const claims = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as {
+      exp?: unknown;
+    };
+    return typeof claims.exp === "number" ? Math.round(claims.exp - now / 1000) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Warn when a fixed JWT in the env will expire before the run ends (loadam can't renew it). */
+function warnExpiringTokens(
+  env: Record<string, string | undefined>,
+  mode: RunMode,
+  out: ReturnType<typeof makeOutput>,
+): void {
+  if (out.json) return;
+  const needed = mode === "smoke" ? 30 : LOAD_SECONDS + 30;
+  for (const [name, value] of Object.entries(env)) {
+    if (!value || !/TOKEN|JWT|KEY/i.test(name)) continue;
+    const left = jwtSecondsLeft(value);
+    if (left === undefined || left >= needed) continue;
+    out.info(
+      left <= 0
+        ? `  ${name} is a JWT that has already expired. Requests using it will get 401s.`
+        : `  ${name} is a JWT that expires in ${left}s, before the run ends. Use a login in loadam.config.json ("auth.login") so loadam can renew it.`,
+    );
   }
 }
 
@@ -238,12 +352,13 @@ interface MaybeRunInput {
   out: ReturnType<typeof makeOutput>;
   session: ActiveSession;
   interactive: boolean;
+  preflight: boolean;
 }
 
 async function maybeRunWithSession(
   input: MaybeRunInput,
 ): Promise<{ mode: RunMode; smokeExit?: number; loadExit?: number } | null> {
-  const { mode, cwd, out, session, interactive } = input;
+  const { mode, cwd, out, session, interactive, preflight } = input;
   if (mode === "skip") return { mode };
 
   const bin = await findK6Binary();
@@ -267,7 +382,26 @@ async function maybeRunWithSession(
   // Credentials collected by the prompt (or written by hand) live in
   // <rig>/.env. k6 doesn't read .env itself, so hand them over explicitly.
   const env = envForRun(await readEnvFile(join(cwd, ".env")));
+  if (!preflight) env.LOADAM_PREFLIGHT = "0";
   const stdout = out.json ? ("stderr" as const) : ("inherit" as const);
+  warnExpiringTokens({ ...process.env, ...env }, mode, out);
+
+  const aborted = async (exit: number | undefined): Promise<boolean> => {
+    if (exit !== K6_ABORTED) return false;
+    summary.authPreflight = "failed";
+    if (!out.json) {
+      out.step("");
+      out.info(
+        "The auth check failed before any load was sent (see the k6 message above). Fix the credentials, or pass --no-preflight to skip the check.",
+      );
+    }
+    await session.finalize({
+      exitCode: 2,
+      thresholds: { passed: allPassed, failed: allFailed },
+      summary,
+    });
+    return true;
+  };
 
   if (mode === "smoke" || mode === "both") {
     if (!out.json) {
@@ -276,6 +410,7 @@ async function maybeRunWithSession(
     }
     const summaryPath = join(session.dir, "k6-smoke-summary.json");
     result.smokeExit = await runK6({ cwd, script: "smoke.js", summaryPath, env, stdout });
+    if (await aborted(result.smokeExit)) return result;
     if (await fileExists(summaryPath)) session.registerArtefact("k6-smoke-summary.json");
     const digest = await digestK6Summary(summaryPath);
     if (digest) {
@@ -307,6 +442,7 @@ async function maybeRunWithSession(
     }
     const summaryPath = join(session.dir, "k6-load-summary.json");
     result.loadExit = await runK6({ cwd, script: "load.js", summaryPath, env, stdout });
+    if (await aborted(result.loadExit)) return result;
     if (await fileExists(summaryPath)) session.registerArtefact("k6-load-summary.json");
     const digest = await digestK6Summary(summaryPath);
     if (digest) {

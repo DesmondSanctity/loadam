@@ -17,6 +17,36 @@ export interface LoadamConfig {
   resources?: Record<string, { idField?: string }>;
   refs?: Record<string, string>;
   pathParams?: Record<string, string>;
+  auth?: AuthConfig;
+}
+
+/**
+ *   "auth": {
+ *     "login": {
+ *       "operation": "login",                      // operationId, or "POST /auth/login"
+ *       "body": { "email": "${API_USER}", "password": "${API_PASS}" },
+ *       "token": "data.token",                     // omit for a cookie session
+ *       "expiresIn": "data.expires_in",            // optional
+ *       "use": "Authorization: Bearer {token}",    // or "query access_token={token}", "cookie sid={token}"
+ *       "scheme": "bearerAuth"                     // the security scheme it stands in for
+ *     },
+ *     "users": "./users.csv"                       // one user per VU (k6)
+ *   }
+ *
+ * `"login": false` turns off login detection.
+ */
+export interface AuthConfig {
+  login?: LoginConfig | false;
+  users?: string;
+}
+
+export interface LoginConfig {
+  operation: string;
+  body: Record<string, string>;
+  token?: string;
+  expiresIn?: string;
+  use?: string;
+  scheme?: string;
 }
 
 export class ConfigError extends Error {}
@@ -32,6 +62,8 @@ export function applyConfig(ir: IR, config: LoadamConfig): IR {
     if (!kind) throw new ConfigError(`${where}: unknown resource "${name}". Known: ${known()}`);
     return kind;
   };
+
+  if (config.auth?.login !== undefined) applyLogin(ir, config.auth.login);
 
   for (const [name, override] of Object.entries(config.resources ?? {})) {
     const kind = kindNamed(name, `resources.${name}`);
@@ -83,4 +115,72 @@ export function applyConfig(ir: IR, config: LoadamConfig): IR {
     }
   }
   return ir;
+}
+
+type Login = Extract<IR["auth"][number], { kind: "login" }>;
+
+function applyLogin(ir: IR, login: LoginConfig | false): void {
+  // Config replaces whatever detection found.
+  ir.auth = ir.auth.filter((p) => p.kind !== "login");
+  if (login === false) return;
+  const where = "auth.login";
+  if (!login || typeof login !== "object")
+    throw new ConfigError(`${where}: expected an object or false`);
+  if (typeof login.operation !== "string" || !login.operation)
+    throw new ConfigError(`${where}.operation: expected an operationId or "METHOD /path"`);
+  const m = login.operation.match(/^([A-Za-z]+)\s+(\/\S*)$/);
+  const op = m
+    ? ir.operations.find((o) => o.method === m[1]!.toUpperCase() && o.path === m[2])
+    : ir.operations.find((o) => o.id === login.operation);
+  if (!op)
+    throw new ConfigError(`${where}.operation: no operation "${login.operation}" in the spec`);
+  if (!login.body || typeof login.body !== "object" || Array.isArray(login.body))
+    throw new ConfigError(
+      `${where}.body: expected an object of strings, e.g. {"password": "\${API_PASS}"}`,
+    );
+  for (const [k, v] of Object.entries(login.body))
+    if (typeof v !== "string") throw new ConfigError(`${where}.body.${k}: expected a string`);
+  const schemes = ir.auth.filter((p) => p.kind !== "none" && p.kind !== "login");
+  if (login.scheme !== undefined && !schemes.some((p) => p.id === login.scheme))
+    throw new ConfigError(
+      `${where}.scheme: no security scheme "${login.scheme}". Known: ${schemes.map((p) => p.id).join(", ") || "none"}`,
+    );
+  const scheme =
+    login.scheme ??
+    (schemes.filter((p) => p.kind === "bearer").length === 1
+      ? schemes.find((p) => p.kind === "bearer")!.id
+      : schemes.length === 1
+        ? schemes[0]!.id
+        : undefined);
+  const profile: Login = {
+    id: "login",
+    kind: "login",
+    operationId: op.id,
+    body: login.body,
+    tokenPath: login.token,
+    expiresInPath: login.expiresIn,
+    apply: login.use !== undefined ? parseUse(login.use) : undefined,
+    scheme,
+    source: "config",
+  };
+  ir.auth.push(profile);
+}
+
+/** "Authorization: Bearer {token}" | "query access_token={token}" | "cookie sid={token}" */
+export function parseUse(use: string): NonNullable<Login["apply"]> {
+  const where = "auth.login.use";
+  if (typeof use !== "string") throw new ConfigError(`${where}: expected a string`);
+  const kv = use.match(/^(query|cookie)\s+([^=\s]+)=(.*)$/i);
+  if (kv) {
+    if (!kv[3]!.includes("{token}")) throw new ConfigError(`${where}: missing {token}`);
+    return { in: kv[1]!.toLowerCase() as "query" | "cookie", name: kv[2]!, format: kv[3]! };
+  }
+  const header = use.match(/^([A-Za-z0-9-]+):\s*(.*)$/);
+  if (header) {
+    if (!header[2]!.includes("{token}")) throw new ConfigError(`${where}: missing {token}`);
+    return { in: "header", name: header[1]!, format: header[2]! };
+  }
+  throw new ConfigError(
+    `${where}: expected "Header-Name: Bearer {token}", "query name={token}" or "cookie name={token}"`,
+  );
 }

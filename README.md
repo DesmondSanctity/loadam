@@ -84,7 +84,7 @@ Set `LOADAM_TARGET` once per shell to drop the `--target` flag from every invoca
 <p align="center">
  <img src="https://raw.githubusercontent.com/DesmondSanctity/loadam/main/.github/assets/report-screenshot.png" alt="loadam HTML report" width="720">
  <br>
- <sub><i>The single-file HTML report — branded header, per-endpoint sidebar, filter chips, threshold panel.</i></sub>
+ <sub><i>The single-file HTML report: the verdict and why, key numbers against their thresholds, latency percentiles, then every endpoint.</i></sub>
 </p>
 
 ## Commands
@@ -138,7 +138,7 @@ loadam report latest --open          # one-file HTML report (charts, dark mode)
 loadam clean --older-than 7d --yes   # prune old runs (dry run without --yes)
 ```
 
-The HTML report is a single self-contained file (no external CDNs, no JS dependencies) and is safe to drop into a CI artefact store, gh-pages, or Slack. It includes a per-endpoint sidebar with live p95 and status-code distribution, filter chips (All / Failed / Flaky / Passed), and a three-tier overall status (passed · flaky · failed) so you can tell at a glance whether a run is genuinely broken or just noisy.
+The HTML report is a single self-contained file (no external CDNs, no JS dependencies) and is safe to drop into a CI artefact store, gh-pages, or Slack. It opens with the verdict and the reason a run failed (the threshold that broke, with the measured value, and the endpoints that failed), then the key numbers, latency percentiles against your p95 limit, and a table of every endpoint you can filter, search and sort, with its pass rate, p95 and status codes. It works on a phone, in light or dark.
 
 ## How accurate is it?
 
@@ -150,6 +150,7 @@ Measured, not assumed. The [`bench/`](bench/) suite runs loadam against referenc
 | Requests using a made-up path ID / body reference | 0% / 0% |
 | Drift check: planted mismatches found, false findings | 100%, 0 |
 | Contract tests: planted bugs found, false alarms on correct APIs | 6/6, 0 |
+| Load test on APIs with 8-second tokens: requests rejected for auth | 0 |
 | Real APIs (PokeAPI, FakeRESTApi, Petstore v3): failures caused by loadam | 0 (PokeAPI 102/102) |
 
 ```bash
@@ -163,6 +164,24 @@ When loadam can't tell from the spec which resource a field points at (say `Tran
 ```
 
 See [bench/README.md](bench/README.md) for how each metric is scored.
+
+## Gated endpoints
+
+APIs behind a login work without extra setup. loadam finds the login operation in the spec, and each virtual user logs in and fetches a new token before the old one expires. Public operations get no credentials, and a wrong password stops the run before any load is sent (exit code 2).
+
+```bash
+export API_USER=me@example.com API_PASS=…
+loadam test ./openapi.yaml --mode load                     # logs in, renews tokens
+loadam test ./openapi.yaml --mode load --users users.csv  # one account per VU
+```
+
+If loadam can't tell which operation logs in, declare it in `loadam.config.json`:
+
+```json
+{ "auth": { "login": { "operation": "POST /auth/login", "body": { "email": "${API_USER}", "password": "${API_PASS}" }, "token": "data.token" } } }
+```
+
+See the [gated endpoints guide](https://github.com/DesmondSanctity/loadam/blob/main/website/src/content/docs/docs/guides/gated-endpoints.mdx) for cookie sessions, token expiry and user pools.
 
 ## Why loadam
 
@@ -208,10 +227,11 @@ loadam handles CRUD-style specs end-to-end, including nested resources, wrapped 
 | Schemathesis contract     | ✅                    |                              |
 | Drift report              | ✅                    |                              |
 | MCP server (stdio + HTTP) | ✅ read-only default  | per-op `--writes` opt-in     |
-| Auth                      | bearer, apiKey, basic, OAuth2 client credentials¹ | OAuth2 PKCE, AWS sigv4, mTLS |
+| Auth                      | bearer, apiKey, basic, OAuth2 client credentials¹, login flows² | OAuth2 PKCE, AWS sigv4, mTLS |
 | Spec scale                | 100+ ops              | ~600 ops + polymorphism      |
 
 ¹ k6 test, contract suite, and `diff`. The generated MCP server leaves OAuth2 for you to wire up.
+² A login operation in the spec (or in `loadam.config.json`) that returns a token or a session cookie.
 
 ## Examples
 

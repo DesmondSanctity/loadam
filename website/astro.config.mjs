@@ -53,6 +53,7 @@ export default defineConfig({
           items: [
             { label: "CI with GitHub Actions", link: "/docs/guides/ci-github-actions" },
             { label: "Auth profiles", link: "/docs/guides/auth-profiles" },
+            { label: "Gated endpoints", link: "/docs/guides/gated-endpoints" },
           ],
         },
         {

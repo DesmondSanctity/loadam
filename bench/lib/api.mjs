@@ -247,13 +247,59 @@ export function buildSpec(t) {
     }
     if (o.requestBody) o.responses[400] = { description: "Malformed JSON" };
     if (t.auth) o.responses[401] = { description: "Missing or invalid credentials" };
+    if (t.auth?.publicOps?.includes(op.key)) o.security = [];
 
     paths[op.template] ??= {};
     paths[op.template][op.method.toLowerCase()] = o;
   }
 
   const securitySchemes = {};
-  if (t.auth?.scheme === "apiKey") {
+  if (t.auth?.scheme === "login") {
+    // Not every API names its scheme: a cookie session may declare none at all.
+    if (!t.auth.cookie)
+      securitySchemes.bearerAuth = { type: "http", scheme: "bearer", bearerFormat: "JWT" };
+    paths["/auth/login"] = {
+      post: {
+        operationId: "login",
+        summary: "Log in",
+        security: [],
+        requestBody: {
+          required: true,
+          content: json({
+            type: "object",
+            required: ["email", "password"],
+            properties: {
+              email: { type: "string", format: "email" },
+              password: { type: "string" },
+            },
+          }),
+        },
+        responses: t.auth.cookie
+          ? {
+              204: {
+                description: "Logged in",
+                headers: { "Set-Cookie": { schema: { type: "string" } } },
+              },
+              401: { description: "Bad credentials" },
+            }
+          : {
+              200: {
+                description: "Logged in",
+                content: json({
+                  type: "object",
+                  properties: {
+                    data: { type: "object", properties: { token: { type: "string" } } },
+                  },
+                }),
+              },
+              401: { description: "Bad credentials" },
+            },
+      },
+    };
+    paths["/auth/logout"] = {
+      post: { operationId: "logout", responses: { 204: { description: "Logged out" } } },
+    };
+  } else if (t.auth?.scheme === "apiKey") {
     securitySchemes.apiKeyAuth = { type: "apiKey", in: t.auth.in, name: t.auth.name };
   } else if (t.auth?.scheme === "oauth2") {
     securitySchemes.oauth = {
@@ -266,10 +312,12 @@ export function buildSpec(t) {
     openapi: "3.0.3",
     info: { title: t.title, version: "1.0.0" },
     servers: [{ url: "http://localhost:4010" }],
-    ...(t.auth ? { security: [{ [Object.keys(securitySchemes)[0]]: [] }] } : {}),
+    ...(t.auth && Object.keys(securitySchemes).length
+      ? { security: [{ [Object.keys(securitySchemes)[0]]: [] }] }
+      : {}),
     paths,
     components: {
-      ...(t.auth ? { securitySchemes } : {}),
+      ...(t.auth && Object.keys(securitySchemes).length ? { securitySchemes } : {}),
       schemas: t.resources.some((r) => r.listStyle === "links")
         ? {
             ...schemas,
@@ -383,9 +431,35 @@ export async function startServer(t, { minSeed = 0 } = {}) {
     return rest;
   };
 
-  const tokens = new Set();
-  const authorized = (req, url) => {
+  const tokens = new Map(); // token → { user, exp (ms, 0 = never) }
+  const live = (token) => {
+    const rec = token && tokens.get(token);
+    return !!rec && (!rec.exp || rec.exp > Date.now()) ? rec : null;
+  };
+  const sessionOf = (req) => {
     const a = t.auth;
+    if (a.cookie) {
+      const m = (req.headers.cookie ?? "").match(/(?:^|;\s*)sid=([^;]+)/);
+      return live(m?.[1]);
+    }
+    const m = (req.headers.authorization ?? "").match(/^Bearer (.+)$/i);
+    return live(m?.[1]);
+  };
+  const issue = (user, ttl) => {
+    const exp = ttl ? Date.now() + ttl * 1000 : 0;
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    // JWT-shaped, so loadam can read `exp` from the token itself.
+    const token = `${b64({ alg: "none", typ: "JWT" })}.${b64({ sub: user, exp: Math.floor(exp / 1000) || undefined, jti: randomUUID() })}.sig`;
+    tokens.set(token, { user, exp });
+    return token;
+  };
+  const authorized = (req, url, entry) => {
+    const a = t.auth;
+    if (a.scheme === "login") {
+      const s = sessionOf(req);
+      if (s) entry.user = s.user;
+      return !!s;
+    }
     if (a.scheme === "apiKey") {
       const got =
         a.in === "header" ? req.headers[a.name.toLowerCase()] : url.searchParams.get(a.name);
@@ -393,10 +467,13 @@ export async function startServer(t, { minSeed = 0 } = {}) {
     }
     if (a.scheme === "oauth2") {
       const m = (req.headers.authorization ?? "").match(/^Bearer (.+)$/i);
-      return !!m && tokens.has(m[1]);
+      return !!live(m?.[1]);
     }
     return true;
   };
+  const carriesCreds = (req, url) =>
+    !!(req.headers.authorization || req.headers.cookie || req.headers["x-api-key"]) ||
+    [...url.searchParams.keys()].some((k) => /token|key/i.test(k));
 
   const findItem = (res, v) => {
     const byId = store.get(res.name).get(v);
@@ -486,9 +563,43 @@ export async function startServer(t, { minSeed = 0 } = {}) {
         ) {
           return send(401, { error: "invalid_client" });
         }
+        const ttl = t.auth.ttl ?? 3600;
         const token = `tok-${randomUUID()}`;
-        tokens.add(token);
-        return send(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });
+        tokens.set(token, { user: id, exp: Date.now() + ttl * 1000 });
+        return send(200, { access_token: token, token_type: "Bearer", expires_in: ttl });
+      }
+
+      // Login endpoint: users from t.auth.users ([{ email, password }]).
+      if (t.auth?.scheme === "login" && req.method === "POST" && url.pathname === "/auth/login") {
+        entry.op = "__login";
+        let body = {};
+        try {
+          body = JSON.parse(raw || "{}");
+        } catch {}
+        if (!body || typeof body !== "object") body = {};
+        const user = t.auth.users.find(
+          (u) => u.email === body.email && u.password === body.password,
+        );
+        entry.user = user?.email;
+        if (!user) return send(401, { error: "bad credentials" });
+        if (t.auth.cookie) {
+          // An opaque session id, like most frameworks issue: the expiry is only in Max-Age.
+          const sid = randomUUID();
+          tokens.set(sid, {
+            user: user.email,
+            exp: t.auth.ttl ? Date.now() + t.auth.ttl * 1000 : 0,
+          });
+          const maxAge = t.auth.ttl ? `; Max-Age=${t.auth.ttl}` : "";
+          return send(204, undefined, { "set-cookie": `sid=${sid}; Path=/; HttpOnly${maxAge}` });
+        }
+        const token = issue(user.email, t.auth.ttl);
+        return send(200, { data: { token } });
+      }
+      if (t.auth?.scheme === "login" && req.method === "POST" && url.pathname === "/auth/logout") {
+        entry.op = "__logout";
+        const s = sessionOf(req);
+        if (s) for (const [k, v] of tokens) if (v === s) tokens.delete(k);
+        return send(204);
       }
 
       if (!match) {
@@ -504,7 +615,9 @@ export async function startServer(t, { minSeed = 0 } = {}) {
       entry.op = op.key;
 
       const bugs = t.bugs ?? {};
-      if (t.auth && !bugs.publicOps?.includes(op.key) && !authorized(req, url)) {
+      if (t.auth?.publicOps?.includes(op.key)) {
+        if (carriesCreds(req, url)) entry.leakedCreds = true;
+      } else if (t.auth && !bugs.publicOps?.includes(op.key) && !authorized(req, url, entry)) {
         entry.authRejected = true;
         return send(401, { error: "unauthorized" });
       }

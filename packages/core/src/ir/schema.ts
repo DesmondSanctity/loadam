@@ -101,6 +101,34 @@ export const AuthProfile = z.discriminatedUnion("kind", [
     kind: z.literal("custom"),
     signerRef: z.string(),
   }),
+  /**
+   * A token (or session cookie) obtained by calling one of the API's own
+   * operations, e.g. POST /auth/login {email, password} → {token}.
+   * Detected from the spec or declared in loadam.config.json.
+   */
+  z.object({
+    id: z.string(),
+    kind: z.literal("login"),
+    /** The operation that logs in. */
+    operationId: z.string(),
+    /** Request body. Values may hold `${ENV_VAR}` placeholders, filled in at runtime. */
+    body: z.record(z.string(), z.string()),
+    /** Dotted path to the token in the response ("token", "data.access_token"). Absent: cookie session. */
+    tokenPath: z.string().optional(),
+    /** Dotted path to a lifetime in seconds. Default: `expires_in`, then the JWT `exp` claim. */
+    expiresInPath: z.string().optional(),
+    /** Where the token goes on later requests. Default: `Authorization: Bearer {token}`. */
+    apply: z
+      .object({
+        in: z.enum(["header", "query", "cookie"]),
+        name: z.string(),
+        format: z.string(),
+      })
+      .optional(),
+    /** The security scheme this login supplies credentials for. Absent: every gated op. */
+    scheme: z.string().optional(),
+    source: z.enum(["detected", "config"]).optional(),
+  }),
 ]);
 export type AuthProfile = z.infer<typeof AuthProfile>;
 
@@ -195,7 +223,14 @@ export const Operation = z.object({
   body: RequestBody.optional(),
   responses: z.array(ResponseDef).default([]),
 
+  /** Every scheme the operation mentions, flattened. Kept for compatibility; prefer securityRequirements. */
   security: z.array(AuthRef).default([]),
+  /**
+   * OpenAPI's security requirement as written: any one inner list satisfies it,
+   * and every scheme in that list is needed. `[]` means the operation is public.
+   * Absent: the spec declares no security for it (top-level or per operation).
+   */
+  securityRequirements: z.array(z.array(AuthRef)).optional(),
   servers: z.array(Server).optional(),
 
   // Inferred

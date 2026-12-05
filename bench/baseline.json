@@ -1,10 +1,14 @@
 {
-  "createdAt": "2026-12-05T02:17:24.726Z",
+  "createdAt": "2026-12-05T14:26:18.672Z",
   "totals": {
     "smokeSuccessPct": 100,
     "fakeIdPct": 0,
     "fakeFkPct": 0,
     "authRejects": 0,
+    "loadAuthRejects": 0,
+    "credsLeaked": 0,
+    "userPoolMisses": 0,
+    "badCredsMissed": 0,
     "driftCoveragePct": 100,
     "driftRecallPct": 100,
     "driftFalsePositives": 0,
@@ -26,6 +30,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /pets": {
@@ -97,6 +102,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /users": {
@@ -168,6 +174,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /authors": {
@@ -319,6 +326,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /customers": {
@@ -430,6 +438,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /accounts": {
@@ -517,7 +526,7 @@
         "ops": 5,
         "okOps": 5,
         "successPct": 100,
-        "requests": 5,
+        "requests": 6,
         "unroutedRequests": 0,
         "idRequests": 3,
         "fakeIdRequests": 0,
@@ -525,12 +534,13 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /secrets": {
             "reached": true,
             "ok": true,
-            "statuses": [200],
+            "statuses": [200, 200],
             "fakeIds": 0,
             "fakeFks": 0,
             "rejected": []
@@ -588,7 +598,7 @@
         "ops": 5,
         "okOps": 5,
         "successPct": 100,
-        "requests": 6,
+        "requests": 8,
         "unroutedRequests": 0,
         "idRequests": 3,
         "fakeIdRequests": 0,
@@ -596,12 +606,13 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /invoices": {
             "reached": true,
             "ok": true,
-            "statuses": [200],
+            "statuses": [200, 200],
             "fakeIds": 0,
             "fakeFks": 0,
             "rejected": []
@@ -640,12 +651,275 @@
           }
         }
       },
+      "load": {
+        "requests": 661311,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 0,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 1
+      },
       "drift": {
         "readOps": 2,
         "probed": 2,
         "probedWithRealIds": 2,
         "coveragePct": 100,
         "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "session",
+      "tests": "Email + password login returns a JWT (in `data.token`) that expires after 8s; the list route is public. No config: loadam must find the login, keep tokens fresh under load, and send nothing to the public route.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 7,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /notes": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /notes": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /notes/{noteId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /notes/{noteId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /notes/{noteId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 574535,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 1,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 5,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "cookies",
+      "tests": "Login sets an `sid` cookie that expires after 8s, and the spec declares no security scheme at all. loadam must log in again when the session ends.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /carts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /carts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /carts/{cartId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /carts/{cartId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /carts/{cartId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 510146,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 1,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 5,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "tenants",
+      "tests": "Ten users, each with their own login. With --users, every load VU must log in as a different user.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /projects": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /projects": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /projects/{projectId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /projects/{projectId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /projects/{projectId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 480216,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 5,
+        "users": 4,
+        "userPoolMisses": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 5,
         "expected": 0,
         "found": 0,
         "missed": [],
@@ -667,6 +941,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /categories": {
@@ -730,6 +1005,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "GET /ability": {
@@ -793,6 +1069,7 @@
         "fakeFkRequests": 0,
         "validationRejects": 0,
         "authRejects": 0,
+        "credsLeaked": 0,
         "serverErrors": 0,
         "perOp": {
           "POST /pet": {

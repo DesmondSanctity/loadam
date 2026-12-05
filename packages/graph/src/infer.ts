@@ -10,6 +10,7 @@ import type {
   SchemaRefOrInline,
 } from "@loadam/core";
 import { inferBodyRefs } from "./body-refs.js";
+import { detectLogin } from "./login.js";
 import { singularize, toEntityName } from "./singularize.js";
 
 /**
@@ -172,6 +173,16 @@ export function inferResourceGraph(ir: IR): IR {
   });
 
   ir.resources = { kinds, edges: dedupedEdges } satisfies ResourceGraph;
+
+  // A login operation lets load tests fetch their own (renewable) tokens.
+  const login = detectLogin(ir);
+  if (login.candidates.length > 0) {
+    ir.hints.login = {
+      detected: login.added?.operationId,
+      candidates: login.candidates.map((c) => c.operationId),
+      reason: login.reason,
+    };
+  }
   return ir;
 }
 

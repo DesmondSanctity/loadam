@@ -4,11 +4,11 @@ import ReportPreview from "~/components/islands/ReportPreview.svelte";
 const notes = [
   {
     k: "Per endpoint",
-    v: "p95 latency and status codes for every route, so you know exactly where it hurts.",
+    v: "Pass rate, p95 and status codes for every route, slowest first if you like. Select one for its checks.",
   },
   {
-    k: "Pass, flaky, fail",
-    v: "Passed is 99% or better. Flaky is 95% or better. Anything lower fails.",
+    k: "Says why it failed",
+    v: "The threshold that broke, with the measured value, and the endpoints that failed, at the top of the page.",
   },
   {
     k: "History built in",
@@ -32,7 +32,7 @@ const notes = [
     <div class="shot">
       <div class="window__bar shot__bar">
         <span>loadam-out/sessions/2026-07-01T12-15-00-load-petstore/report.html</span>
-        <span class="shot__meta">18 KB · offline</span>
+        <span class="shot__meta">one file · offline</span>
       </div>
       <ReportPreview client:visible />
     </div>

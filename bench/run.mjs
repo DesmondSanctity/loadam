@@ -69,6 +69,11 @@ const pct = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
 async function scoreSmoke(t, specPath, work) {
   const server = await startServer(t);
   try {
+    const usersArgs = [];
+    if (t.users) {
+      await writeFile(join(work, "users.csv"), t.users);
+      usersArgs.push("--users", join(work, "users.csv"));
+    }
     const gen = await run(
       process.execPath,
       [
@@ -83,6 +88,7 @@ async function scoreSmoke(t, specPath, work) {
         "--json",
         "-o",
         join(work, "loadam-out/k6"),
+        ...usersArgs,
       ],
       { cwd: work },
     );
@@ -130,9 +136,77 @@ function summarizeSmoke(t, entries) {
     fakeFkRequests: withFks.filter((e) => e.fks.some((f) => !f.real)).length,
     validationRejects: entries.filter((e) => e.validation).length,
     authRejects: entries.filter((e) => e.authRejected).length,
+    credsLeaked: entries.filter((e) => e.leakedCreds).length,
     serverErrors: entries.filter((e) => e.status >= 500).length,
     perOp,
   };
+}
+
+// ─── load (auth targets) ──────────────────────────────────────────────────
+
+// Short enough for CI, long enough that 8s tokens expire twice.
+const LOAD_STAGES = ["4s:4", "16s:4"];
+
+/** Run the rig scoreSmoke generated under a short load. Every 401 is a credential loadam let lapse. */
+async function scoreLoad(t, work) {
+  const server = await startServer(t);
+  try {
+    const k6 = await run(
+      "k6",
+      ["run", "--quiet", "--no-summary", ...LOAD_STAGES.flatMap((s) => ["--stage", s]), "load.js"],
+      {
+        cwd: join(work, "loadam-out/k6"),
+        env: { BASE_URL: server.url, ...(t.env ?? {}) },
+        timeoutMs: 120_000,
+      },
+    );
+    await writeFile(join(work, "k6-load.log"), `${k6.stdout}\n${k6.stderr}`);
+    const entries = server.log;
+    const work_ = entries.filter((e) => e.op && !e.op.startsWith("__"));
+    if (work_.length === 0) return { error: `load run sent no requests (exit ${k6.code})` };
+    const expectedUsers = t.users ? t.users.trim().split("\n").length - 1 : 0;
+    const users = new Set(entries.filter((e) => e.user).map((e) => e.user)).size;
+    return {
+      requests: work_.length,
+      authRejects: entries.filter((e) => e.authRejected).length,
+      credsLeaked: entries.filter((e) => e.leakedCreds).length,
+      // Logins / token fetches: more than the VU count means tokens were renewed.
+      authCalls: entries.filter((e) => e.op === "__login" || e.op === "__token").length,
+      users,
+      userPoolMisses: expectedUsers ? Math.max(0, Math.min(expectedUsers, 4) - users) : 0,
+    };
+  } finally {
+    await server.close();
+  }
+}
+
+/** Wrong credentials must stop `loadam test` with exit 2 before any load is sent. */
+async function scoreBadCreds(t, specPath, work) {
+  const server = await startServer(t);
+  try {
+    const r = await run(
+      process.execPath,
+      [
+        CLI,
+        "test",
+        specPath,
+        "--target",
+        server.url,
+        "--mode",
+        "smoke",
+        "--no-interactive",
+        "--json",
+        "-o",
+        join(work, "bad/k6"),
+      ],
+      { cwd: join(work), env: { ...(t.env ?? {}), ...t.badEnv } },
+    );
+    const ops = server.log.filter((e) => e.op && !e.op.startsWith("__"));
+    // The preflight probe (one GET) may reach an op; the flow must not.
+    return { exit: r.code, stopped: r.code === 2 && ops.length <= 1, opRequests: ops.length };
+  } finally {
+    await server.close();
+  }
 }
 
 // ─── drift ────────────────────────────────────────────────────────────────
@@ -199,17 +273,23 @@ async function scoreDrift(t, specPath, work) {
 function totals(results) {
   const smoke = results.filter((r) => r.smoke && !r.smoke.error).map((r) => r.smoke);
   const drift = results.filter((r) => r.drift && !r.drift.error).map((r) => r.drift);
-  const sum = (xs, k) => xs.reduce((a, x) => a + x[k], 0);
+  const load = results.filter((r) => r.load && !r.load.error).map((r) => r.load);
+  const bad = results.filter((r) => r.badCreds).map((r) => r.badCreds);
+  const sum = (xs, k) => xs.reduce((a, x) => a + (x[k] ?? 0), 0);
   const expected = sum(drift, "expected");
   return {
     smokeSuccessPct: pct(sum(smoke, "okOps"), sum(smoke, "ops")),
     fakeIdPct: pct(sum(smoke, "fakeIdRequests"), sum(smoke, "idRequests")),
     fakeFkPct: pct(sum(smoke, "fakeFkRequests"), sum(smoke, "fkRequests")),
     authRejects: sum(smoke, "authRejects"),
+    loadAuthRejects: sum(load, "authRejects"),
+    credsLeaked: sum(smoke, "credsLeaked") + sum(load, "credsLeaked"),
+    userPoolMisses: sum(load, "userPoolMisses"),
+    badCredsMissed: bad.filter((b) => !b.stopped).length,
     driftCoveragePct: pct(sum(drift, "probedWithRealIds"), sum(drift, "readOps")),
     driftRecallPct: pct(sum(drift, "found"), expected),
     driftFalsePositives: drift.reduce((a, d) => a + d.falsePositives.length, 0),
-    errors: results.filter((r) => r.smoke?.error || r.drift?.error).length,
+    errors: results.filter((r) => r.smoke?.error || r.drift?.error || r.load?.error).length,
   };
 }
 
@@ -219,6 +299,10 @@ const BETTER = {
   fakeIdPct: "down",
   fakeFkPct: "down",
   authRejects: "down",
+  loadAuthRejects: "down",
+  credsLeaked: "down",
+  userPoolMisses: "down",
+  badCredsMissed: "down",
   driftCoveragePct: "up",
   driftRecallPct: "up",
   driftFalsePositives: "down",
@@ -230,6 +314,10 @@ const LABELS = {
   fakeIdPct: "Smoke: requests using made-up path IDs",
   fakeFkPct: "Smoke: bodies referencing made-up IDs",
   authRejects: "Smoke: requests rejected for auth (401)",
+  loadAuthRejects: "Load: requests rejected for auth (401)",
+  credsLeaked: "Credentials sent to public routes",
+  userPoolMisses: "Load: VUs not given their own user",
+  badCredsMissed: "Wrong credentials not stopped up front",
   driftCoveragePct: "Diff: GET ops reached with real IDs",
   driftRecallPct: "Diff: planted drift found",
   driftFalsePositives: "Diff: false-positive findings",
@@ -250,12 +338,23 @@ function printReport(results, tot, base) {
     else if (r.smoke) {
       const s = r.smoke;
       line(
-        `  smoke: ${s.okOps}/${s.ops} ops ok (${s.successPct}%) · fake path IDs ${s.fakeIdRequests}/${s.idRequests} · fake body refs ${s.fakeFkRequests}/${s.fkRequests} · 401s ${s.authRejects} · 422s ${s.validationRejects} · 5xx ${s.serverErrors}`,
+        `  smoke: ${s.okOps}/${s.ops} ops ok (${s.successPct}%) · fake path IDs ${s.fakeIdRequests}/${s.idRequests} · fake body refs ${s.fakeFkRequests}/${s.fkRequests} · 401s ${s.authRejects} · 422s ${s.validationRejects} · 5xx ${s.serverErrors}${s.credsLeaked ? ` · creds to public routes ${s.credsLeaked}` : ""}`,
       );
       for (const [k, o] of Object.entries(s.perOp)) {
         if (!o.ok) line(`    ✗ ${k}  statuses=[${o.statuses.join(",") || "never called"}]`);
       }
     }
+    if (r.load?.error) line(`  load:  ERROR ${r.load.error}`);
+    else if (r.load) {
+      const l = r.load;
+      line(
+        `  load:  ${l.requests} requests · 401s ${l.authRejects} · logins/token fetches ${l.authCalls} · users ${l.users} · creds to public routes ${l.credsLeaked}`,
+      );
+    }
+    if (r.badCreds)
+      line(
+        `  wrong creds: exit ${r.badCreds.exit} · ${r.badCreds.stopped ? "stopped before load" : `NOT stopped (${r.badCreds.opRequests} op requests)`}`,
+      );
     if (r.drift?.error) line(`  diff:  ERROR ${r.drift.error}`);
     else if (r.drift) {
       const d = r.drift;
@@ -320,6 +419,8 @@ async function main() {
     log(`▸ ${t.name}`);
     const r = { target: t.name, tests: t.tests };
     if (t.smoke && hasK6) r.smoke = await scoreSmoke(t, specPath, work);
+    if (t.load && hasK6 && r.smoke && !r.smoke.error) r.load = await scoreLoad(t, work);
+    if (t.badEnv && hasK6) r.badCreds = await scoreBadCreds(t, specPath, work);
     r.drift = await scoreDrift(t, specPath, work);
     results.push(r);
   }

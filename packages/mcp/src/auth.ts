@@ -74,5 +74,10 @@ function apply(
     case "custom":
       notes.push(`Custom auth signer "${p.signerRef}" — wire manually.`);
       return;
+    case "login":
+      notes.push(
+        `Login profile "${p.id}" (${p.operationId}): the MCP server doesn't log in for you. Set the scheme's token env var instead.`,
+      );
+      return;
   }
 }
