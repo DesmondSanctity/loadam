@@ -17,9 +17,9 @@ export default defineConfig({
         replacesTitle: false,
       },
       favicon: "/favicon.svg",
-      social: {
-        github: "https://github.com/DesmondSanctity/loadam",
-      },
+      social: [
+        { icon: "github", label: "GitHub", href: "https://github.com/DesmondSanctity/loadam" },
+      ],
       customCss: ["./src/styles/starlight.css"],
       editLink: {
         baseUrl: "https://github.com/DesmondSanctity/loadam/edit/main/website/",

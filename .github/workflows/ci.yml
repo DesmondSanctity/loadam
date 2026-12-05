@@ -25,5 +25,9 @@ jobs:
       cache: pnpm
    - run: pnpm install --frozen-lockfile
    - run: pnpm lint
-   - run: pnpm -r build
+   - run: pnpm --filter "./packages/*" build
+   # Astro 7 needs Node >= 22.23.4; the CLI itself still supports Node 20.
+   - name: Build website
+     if: matrix.node == 22
+     run: pnpm --filter ./website build
    - run: pnpm -r test
