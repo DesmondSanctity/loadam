@@ -34,6 +34,26 @@ export interface RunK6Options {
   args?: string[];
   /** Absolute path k6 should write a JSON summary to (--summary-export). */
   summaryPath?: string;
+  /**
+   * Where k6's stdout goes. "inherit" (default) shows the live progress UI;
+   * "stderr" keeps our own stdout clean for `--json` consumers.
+   */
+  stdout?: "inherit" | "stderr";
+}
+
+/**
+ * Build the extra env for a k6 run from a parsed `.env` file. Values already
+ * set (non-empty) in the shell win, matching the usual dotenv convention.
+ */
+export function envForRun(
+  dotenv: Record<string, string>,
+  shell: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(dotenv)) {
+    if (shell[k] === undefined || shell[k] === "") out[k] = v;
+  }
+  return out;
 }
 
 /**
@@ -54,7 +74,8 @@ export async function runK6(opts: RunK6Options): Promise<number> {
     const child = spawn(bin, args, {
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env },
-      stdio: "inherit",
+      // fd 2 = our stderr: k6 output stays visible without polluting stdout.
+      stdio: ["inherit", opts.stdout === "stderr" ? 2 : "inherit", "inherit"],
     });
     child.on("error", reject);
     child.on("close", (code) => resolveExit(code ?? 0));

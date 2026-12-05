@@ -1,19 +1,24 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fromOpenApiFile, parseIR } from "@loadam/core";
 import { inferResourceGraph } from "@loadam/graph";
 import { compileContract } from "@loadam/test-contract";
 import type { Command } from "commander";
 import { createSession } from "../session/index.js";
+import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
+import { checkPython, readJunit, runPytest } from "../util/pytest.js";
 import { resolveTarget } from "../util/target.js";
 
 interface ContractOptions {
+  config?: string;
   output: string;
   target?: string;
   examples?: string;
   json?: boolean;
+  run?: boolean;
+  python?: string;
 }
 
 export function registerContractCommand(program: Command): void {
@@ -28,6 +33,9 @@ export function registerContractCommand(program: Command): void {
     )
     .option("--target <url>", "override base URL written to conftest.py")
     .option("--examples <n>", "Hypothesis examples per operation", "25")
+    .option("--run", "run the suite with pytest after generating and save the results", false)
+    .option("--python <path>", "Python to run the suite with (default: $LOADAM_PYTHON or python3)")
+    .option("--config <path>", CONFIG_OPTION_HELP)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runContract));
 }
@@ -39,6 +47,7 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
 
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
+  await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
 
   const specSource = await readFile(specPath, "utf8");
@@ -61,7 +70,6 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
   out.success(`Wrote ${fileCount} files to ${outDir}`);
   out.info(`  ${ir.operations.length} operations to fuzz`);
 
-  // Archive the run (no execution; just record what was generated).
   const session = await createSession({
     command: "contract",
     outRoot: resolve(outDir, ".."),
@@ -74,26 +82,83 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
     flags: {
       target: target ?? null,
       examples,
+      run: !!opts.run,
     },
     slug: `contract-${ir.meta.title ?? "run"}`,
   });
+  const summary: Record<string, number | string> = {
+    files: fileCount,
+    operations: ir.operations.length,
+  };
+
+  // Optionally run the suite so its results land in the session (and report).
+  let exitCode = 0;
+  let ran: { tests: number; passed: number; failed: number; skipped: number } | undefined;
+  if (opts.run) {
+    const py = await checkPython(opts.python);
+    if (!py.ok) {
+      out.info("");
+      out.info(`Can't run the contract suite: ${py.detail}. Skipping run.`);
+      out.info(`Install: ${py.python} -m pip install -e ${opts.output}  (or pass --python)`);
+      summary.skipped = py.detail;
+    } else {
+      if (!out.json) {
+        out.step("");
+        out.step(`Running contract suite (schemathesis ${py.detail})...`);
+      }
+      const junitPath = join(session.dir, "contract-junit.xml");
+      const code = await runPytest({
+        python: py.python,
+        cwd: outDir,
+        junitPath,
+        env: target ? { BASE_URL: target } : undefined,
+        stdout: out.json ? "stderr" : "inherit",
+      });
+      const results = await readJunit(junitPath);
+      if (results) {
+        session.registerArtefact("contract-junit.xml");
+        await session.addArtefact(
+          "contract-failures.json",
+          JSON.stringify(results.failures, null, 2),
+        );
+        ran = {
+          tests: results.tests,
+          passed: results.passed,
+          failed: results.failed,
+          skipped: results.skipped,
+        };
+        Object.assign(summary, ran);
+      }
+      // pytest: 0 all passed, 1 failures; anything else is a broken run.
+      exitCode = code;
+      if (code !== 0 && code !== 1)
+        out.info(`pytest exited with code ${code}; the suite did not run cleanly.`);
+    }
+  }
+
   await session.finalize({
-    exitCode: 0,
+    exitCode,
     thresholds: { passed: [], failed: [] },
-    summary: {
-      files: fileCount,
-      operations: ir.operations.length,
-    },
+    summary,
   });
 
   if (!out.json) {
     out.info(`  Session: ${session.id}`);
-    out.step("");
-    out.step("Next steps:");
-    out.step(`  cd ${opts.output}`);
-    out.step("  python -m venv .venv && source .venv/bin/activate");
-    out.step("  pip install -e .");
-    out.step("  pytest");
+    if (ran) {
+      out.step("");
+      out.step(
+        `Contract tests: ${ran.passed} passed · ${ran.failed} failed${ran.skipped ? ` · ${ran.skipped} skipped` : ""}`,
+      );
+      out.step("  loadam report latest --open   # failures with repro details");
+    } else if (!opts.run) {
+      out.step("");
+      out.step("Next steps:");
+      out.step(`  cd ${opts.output}`);
+      out.step("  python -m venv .venv && source .venv/bin/activate");
+      out.step("  pip install -e .");
+      out.step("  pytest");
+      out.step("Or let loadam run it and archive the results: loadam contract <spec> --run");
+    }
   }
 
   out.result({
@@ -103,5 +168,7 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
     operations: ir.operations.length,
     envVars: result.envVars,
     sessionId: session.id,
+    ...(ran ? { results: ran } : {}),
   });
+  if (exitCode !== 0) process.exitCode = 1;
 }

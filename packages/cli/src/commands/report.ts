@@ -56,6 +56,15 @@ export async function runReport(id: string, opts: ReportOptions): Promise<void> 
     }
   }
 
+  let contractFailures: Array<{ test: string; message?: string }> | undefined;
+  if (meta.command === "contract" && meta.artefacts.includes("contract-failures.json")) {
+    try {
+      contractFailures = JSON.parse(await readFile(join(dir, "contract-failures.json"), "utf8"));
+    } catch {
+      // ignore
+    }
+  }
+
   // Pull operations from ir.json so the report can render the Swagger-like
   // endpoint browser. Best-effort — older sessions or missing files just skip it.
   let operations:
@@ -88,6 +97,7 @@ export async function runReport(id: string, opts: ReportOptions): Promise<void> 
     meta,
     k6Summaries: Object.keys(k6Summaries).length > 0 ? (k6Summaries as never) : undefined,
     driftMarkdown,
+    contractFailures,
     operations,
     loadamVersion: VERSION,
   });

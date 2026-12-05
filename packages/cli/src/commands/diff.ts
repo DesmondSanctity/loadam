@@ -7,14 +7,17 @@ import {
   countBySeverity,
   probeOperations,
   renderMarkdownReport,
+  resolveAuth,
 } from "@loadam/test-drift";
 import type { Command } from "commander";
 import { createSession } from "../session/index.js";
+import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 import { resolveTarget } from "../util/target.js";
 
 interface DiffOptions {
+  config?: string;
   target?: string;
   output?: string;
   timeoutMs?: string;
@@ -35,8 +38,12 @@ export function registerDiffCommand(program: Command): void {
     .option("--timeout-ms <n>", "per-request timeout", "5000")
     .option("--mutating", "also probe mutating ops (DANGEROUS — not for prod)", false)
     .option("-H, --header <kv...>", 'additional headers, repeatable, "Name: value" form')
-    .option("--path-param <kv...>", 'fallback path-param values, repeatable, "name=value" form')
+    .option(
+      "--path-param <kv...>",
+      'path-param values (override ids discovered from list responses), repeatable, "name=value" form',
+    )
     .option("--fail-on <severity>", "exit non-zero when findings of this severity exist", "error")
+    .option("--config <path>", CONFIG_OPTION_HELP)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runDiff));
 }
@@ -52,16 +59,28 @@ export async function runDiff(spec: string, opts: DiffOptions): Promise<void> {
   const specSource = await readFile(specPath, "utf8");
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
+  await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
 
   const headers = parseKvPairs(opts.header ?? [], ":");
   const pathParams = parseKvPairs(opts.pathParam ?? [], "=");
   const timeoutMs = Number.parseInt(opts.timeoutMs ?? "5000", 10);
 
+  // Credentials from the spec's security schemes + env vars (same names the
+  // k6 and contract rigs use); explicit -H headers win.
+  const auth = await resolveAuth(ir, process.env, target);
+  for (const note of auth.notes) out.info(note);
+  if (auth.missing.length > 0) {
+    out.info(
+      `Auth env vars not set: ${auth.missing.join(", ")} — protected endpoints may return 401.`,
+    );
+  }
+
   out.start(`Probing ${ir.operations.length} operations on ${target}…`);
   const { probes, skipped } = await probeOperations(ir, {
     baseUrl: target,
-    headers,
+    headers: { ...auth.headers, ...headers },
+    query: auth.query,
     pathParams,
     timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 5000,
     safeOnly: !opts.mutating,

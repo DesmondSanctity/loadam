@@ -7,8 +7,8 @@ export interface OperationFixtures {
   bodies?: unknown[];
   /** N pre-generated path-param value sets, keyed by param name. */
   pathParams?: Record<string, unknown[]>;
-  /** N pre-generated query-param value sets, keyed by param name. */
-  queryParams?: Record<string, unknown[]>;
+  /** N pre-generated query-param sets, one object per sample: `[{ status: "sold" }, ...]`. */
+  queryParams?: Record<string, unknown>[];
 }
 
 export interface FixturePool {
@@ -52,7 +52,7 @@ export function buildFixturePool(ir: IR, opts: BuildFixturesOptions = {}): Fixtu
       const ct = pickContentType(op.body);
       const media = ct ? op.body.contentTypes[ct] : undefined;
       if (media) {
-        fix.bodies = generateMany(media.schema, size, seed + i, resolveRef);
+        fix.bodies = generateMany(media.schema, size, seed + i, resolveRef, true);
       }
     }
 
@@ -62,7 +62,11 @@ export function buildFixturePool(ir: IR, opts: BuildFixturesOptions = {}): Fixtu
     if (op.queryParams.length > 0) {
       const required = op.queryParams.filter((p) => p.required);
       if (required.length > 0) {
-        fix.queryParams = generateParamPool(required, size, seed + i, resolveRef);
+        // Row-shaped (one object per sample) — flow.js picks one row per iteration.
+        const columns = generateParamPool(required, size, seed + i, resolveRef);
+        fix.queryParams = Array.from({ length: size }, (_, row) =>
+          Object.fromEntries(Object.entries(columns).map(([name, values]) => [name, values[row]])),
+        );
       }
     }
 
@@ -79,13 +83,17 @@ function generateMany(
   count: number,
   seed: number,
   resolveRef: (ref: string) => unknown,
+  forRequest = false,
 ): unknown[] {
   const out: unknown[] = [];
   // SchemaRefOrInline = string ($ref id) | { jsonSchema }
   const target = resolveSchemaRef(schema, resolveRef);
   for (let i = 0; i < count; i++) {
     try {
-      out.push(fakeFromSchema(target, { resolveRef, seed: seed + i }));
+      // Sample 0 is the one smoke tests send: make it the complete example.
+      out.push(
+        fakeFromSchema(target, { resolveRef, seed: seed + i, fillOptionals: i === 0, forRequest }),
+      );
     } catch {
       // Fall back to null for impossible/unsupported schemas — the script
       // can detect and skip rather than crashing test compilation.

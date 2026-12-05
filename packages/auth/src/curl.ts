@@ -116,7 +116,7 @@ function inferProfile(args: {
         id: "basic",
         kind: "basic",
         userEnv: "API_USER",
-        passEnv: "API_PASSWORD",
+        passEnv: "API_PASS",
       };
     }
   }
@@ -141,7 +141,7 @@ function inferProfile(args: {
       id: "basic",
       kind: "basic",
       userEnv: "API_USER",
-      passEnv: "API_PASSWORD",
+      passEnv: "API_PASS",
     };
   }
 
@@ -188,4 +188,112 @@ function findApiKeyHeader(headers: Record<string, string>): string | null {
     }
   }
   return null;
+}
+
+const REDACTED = "<redacted>";
+
+/** A request body mentioning any of these is dropped from redacted output. */
+const SECRET_BODY_HINT = /pass(word)?|secret|token|api_?key|client_secret|credential/i;
+
+/** Header names whose values are credentials (compared lower-cased). */
+const SECRET_HEADER_PATTERNS = [
+  /^authorization$/,
+  /^proxy-authorization$/,
+  /^cookie$/,
+  /^set-cookie$/,
+  /(^|-)api-?key$/,
+  /token/,
+  /secret/,
+  /password/,
+  /session/,
+  /(^|-)auth(-|$)/,
+];
+
+const SECRET_QUERY_PARAMS = new Set([
+  "api_key",
+  "apikey",
+  "key",
+  "access_token",
+  "token",
+  "secret",
+  "password",
+  "sig",
+  "signature",
+]);
+
+export function isSecretHeader(name: string): boolean {
+  const n = name.toLowerCase();
+  return SECRET_HEADER_PATTERNS.some((rx) => rx.test(n));
+}
+
+function redactUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    let changed = false;
+    if (u.password) {
+      u.password = REDACTED;
+      changed = true;
+    }
+    for (const k of [...u.searchParams.keys()]) {
+      if (SECRET_QUERY_PARAMS.has(k.toLowerCase())) {
+        u.searchParams.set(k, REDACTED);
+        changed = true;
+      }
+    }
+    return changed ? u.toString() : raw;
+  } catch {
+    return raw;
+  }
+}
+
+function redactHeaderLine(line: string): string {
+  const idx = line.indexOf(":");
+  if (idx <= 0) return line;
+  const name = line.slice(0, idx).trim();
+  return isSecretHeader(name) ? `${name}: ${REDACTED}` : line;
+}
+
+/**
+ * Return a copy of an import result that is safe to print or save: secret
+ * header values, `-u` credentials, cookies and API-key query params are
+ * replaced with `<redacted>`. The inferred profile only holds env-var names,
+ * so it is kept as-is.
+ */
+export function redactImportedCurl(result: ImportedCurl): ImportedCurl {
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(result.headers)) {
+    headers[k] = isSecretHeader(k) ? REDACTED : v;
+  }
+
+  const tokens: string[] = [];
+  for (let i = 0; i < result.tokens.length; i++) {
+    const t = result.tokens[i]!;
+    const prev = i > 0 ? result.tokens[i - 1] : undefined;
+    if (prev === "-u" || prev === "--user" || prev === "-b" || prev === "--cookie") {
+      tokens.push(REDACTED);
+    } else if (prev === "-H" || prev === "--header") {
+      tokens.push(redactHeaderLine(t));
+    } else if (/^--(user|cookie)=/.test(t)) {
+      tokens.push(`${t.slice(0, t.indexOf("=") + 1)}${REDACTED}`);
+    } else if (/^--header=/.test(t)) {
+      tokens.push(`--header=${redactHeaderLine(t.slice("--header=".length))}`);
+    } else if (
+      prev !== undefined &&
+      /^(-d|--data|--data-raw|--data-binary|--data-urlencode|-F|--form)$/.test(prev) &&
+      SECRET_BODY_HINT.test(t)
+    ) {
+      tokens.push(REDACTED);
+    } else if (/^https?:\/\//i.test(t)) {
+      tokens.push(redactUrl(t));
+    } else {
+      tokens.push(t);
+    }
+  }
+
+  return {
+    ...result,
+    headers,
+    tokens,
+    url: result.url ? redactUrl(result.url) : result.url,
+  };
 }

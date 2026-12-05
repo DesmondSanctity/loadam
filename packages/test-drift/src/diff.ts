@@ -77,7 +77,7 @@ export function compareProbes(input: CompareInput): DriftFinding[] {
     }
 
     const ct = probe.contentType ?? Object.keys(declared.contentTypes)[0];
-    const media = ct ? declared.contentTypes[ct] : undefined;
+    const media = ct ? matchMediaType(declared.contentTypes, ct) : undefined;
     if (!media) {
       findings.push({
         operationId: op.id,
@@ -105,6 +105,19 @@ export function compareProbes(input: CompareInput): DriftFinding[] {
   }
 
   return findings;
+}
+
+/**
+ * Look up a declared media type for a received content-type. Parameters are
+ * not part of the type (RFC 9110 §8.3.1): `application/json` matches a spec
+ * entry of `application/json; v=1.0` or `application/json; charset=utf-8`.
+ */
+function matchMediaType<T>(declared: Record<string, T>, received: string): T | undefined {
+  if (declared[received]) return declared[received];
+  const base = (t: string) => t.split(";")[0]!.trim().toLowerCase();
+  const want = base(received);
+  const key = Object.keys(declared).find((k) => base(k) === want);
+  return key ? declared[key] : undefined;
 }
 
 function pickResponseFor(op: Operation, status: number): ResponseDef | undefined {

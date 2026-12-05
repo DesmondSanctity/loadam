@@ -1,0 +1,876 @@
+{
+  "createdAt": "2026-12-05T02:17:24.726Z",
+  "totals": {
+    "smokeSuccessPct": 100,
+    "fakeIdPct": 0,
+    "fakeFkPct": 0,
+    "authRejects": 0,
+    "driftCoveragePct": 100,
+    "driftRecallPct": 100,
+    "driftFalsePositives": 0,
+    "errors": 0
+  },
+  "results": [
+    {
+      "target": "petstore",
+      "tests": "Baseline: flat CRUD, integer `id`, plain JSON bodies.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 5,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /pets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /pets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /pets/{petId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /pets/{petId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /pets/{petId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "accounts",
+      "tests": "UUID ids in a field named `uuid`; responses wrapped in `{ data }`.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 5,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /users": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /users": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /users/{userId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /users/{userId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /users/{userId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "blog",
+      "tests": "Nested resources (/authors/{authorId}/posts/{postId}) and a body foreign key (comment.postId).",
+      "smoke": {
+        "ops": 15,
+        "okOps": 15,
+        "successPct": 100,
+        "requests": 15,
+        "unroutedRequests": 0,
+        "idRequests": 11,
+        "fakeIdRequests": 0,
+        "fkRequests": 2,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /authors": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /authors": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /authors/{authorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /authors/{authorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /authors/{authorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /authors/{authorId}/posts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /authors/{authorId}/posts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /authors/{authorId}/posts/{postId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /authors/{authorId}/posts/{postId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /authors/{authorId}/posts/{postId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /comments": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /comments": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /comments/{commentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /comments/{commentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /comments/{commentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 6,
+        "probed": 6,
+        "probedWithRealIds": 6,
+        "coveragePct": 100,
+        "skipped": 9,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "orders",
+      "tests": "Create returns 201 + Location header with no body; FK field not named <kind>Id (order.buyer, described as the customer).",
+      "smoke": {
+        "ops": 10,
+        "okOps": 10,
+        "successPct": 100,
+        "requests": 10,
+        "unroutedRequests": 0,
+        "idRequests": 6,
+        "fakeIdRequests": 0,
+        "fkRequests": 2,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /customers": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /customers": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /customers/{customerId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /customers/{customerId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /customers/{customerId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /orders": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /orders": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /orders/{orderId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /orders/{orderId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /orders/{orderId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 4,
+        "probed": 4,
+        "probedWithRealIds": 4,
+        "coveragePct": 100,
+        "skipped": 6,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "ledger",
+      "tests": "References nothing can infer (transfer.from / transfer.to → Account), corrected by loadam.config.json.",
+      "smoke": {
+        "ops": 8,
+        "okOps": 8,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 4,
+        "fakeIdRequests": 0,
+        "fkRequests": 1,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /accounts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /accounts": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /accounts/{accountId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /accounts/{accountId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /accounts/{accountId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /transfers": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /transfers": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /transfers/{transferId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 4,
+        "probed": 4,
+        "probedWithRealIds": 4,
+        "coveragePct": 100,
+        "skipped": 4,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "vault",
+      "tests": "Every route needs an API key header; the key comes from the env var loadam names.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 5,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /secrets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /secrets": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /secrets/{secretId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /secrets/{secretId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /secrets/{secretId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "tokens",
+      "tests": "OAuth2 client credentials with a relative tokenUrl: fetch a token, then send it as Bearer.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /invoices": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /invoices": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /invoices/{invoiceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /invoices/{invoiceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /invoices/{invoiceId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "catalog",
+      "tests": "Read-only seeded API (no create): string ids (`sku`, `slug`) must be harvested from list responses.",
+      "smoke": {
+        "ops": 4,
+        "okOps": 4,
+        "successPct": 100,
+        "requests": 4,
+        "unroutedRequests": 0,
+        "idRequests": 2,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /categories": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /categories/{categorySlug}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /products": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /products/{sku}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 4,
+        "probed": 4,
+        "probedWithRealIds": 4,
+        "coveragePct": 100,
+        "skipped": 0,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "pokedex",
+      "tests": "Hypermedia lists (PokeAPI/DRF style): `{ results: [{ name, url }] }` with no id field; items accept id or name.",
+      "smoke": {
+        "ops": 4,
+        "okOps": 4,
+        "successPct": 100,
+        "requests": 4,
+        "unroutedRequests": 0,
+        "idRequests": 2,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /ability": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /ability/{id}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /berry": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /berry/{id}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 4,
+        "probed": 4,
+        "probedWithRealIds": 4,
+        "coveragePct": 100,
+        "skipped": 0,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "petshop",
+      "tests": "Petstore v3 shapes: singular `/pet`, no list route except action URL `/pet/findByStatus` with a required query param, `uri` fields, octet-stream upload, bulk array create.",
+      "smoke": {
+        "ops": 6,
+        "okOps": 6,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "POST /pet": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /pet/{petId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /pet/{petId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /pet/findByStatus": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /pet/{petId}/uploadImage": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /pet/createWithList": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 4,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "drift",
+      "tests": "Planted spec-vs-server drift on item endpoints plus a clean resource for false positives.",
+      "drift": {
+        "readOps": 7,
+        "probed": 7,
+        "probedWithRealIds": 7,
+        "coveragePct": 100,
+        "skipped": 0,
+        "expected": 3,
+        "found": 3,
+        "missed": [],
+        "falsePositives": []
+      }
+    }
+  ]
+}

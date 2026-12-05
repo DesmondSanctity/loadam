@@ -72,6 +72,7 @@ describe("compileMcp — petstore", () => {
         "README.md",
         "auth.js",
         "bin.js",
+        "env.js",
         "client.js",
         "package.json",
         "server.js",
@@ -138,5 +139,39 @@ describe("compileMcp — petstore", () => {
     expect(Array.isArray(envVars)).toBe(true);
     expect(files["auth.js"]).toContain("export function authHeaders");
     expect(files["auth.js"]).toContain("export function authQuery");
+  });
+});
+
+describe("generated env.js", () => {
+  async function runWithEnv(dotenv: string, env: Record<string, string>) {
+    const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { execFileSync } = await import("node:child_process");
+    const ir = await loadPetstore();
+    const dir = await mkdtemp(join(tmpdir(), "loadam-mcp-env-"));
+    try {
+      await writeFile(join(dir, "env.js"), compileMcp(ir).files["env.js"]!, "utf8");
+      await writeFile(join(dir, "package.json"), '{"type":"module"}', "utf8");
+      await writeFile(join(dir, ".env"), dotenv, "utf8");
+      await writeFile(
+        join(dir, "probe.js"),
+        "import './env.js';\nprocess.stdout.write(JSON.stringify({ a: process.env.PROBE_A, b: process.env.PROBE_B }));\n",
+        "utf8",
+      );
+      const out = execFileSync(process.execPath, [join(dir, "probe.js")], {
+        env: { PATH: process.env.PATH ?? "", ...env },
+      });
+      return JSON.parse(out.toString()) as { a?: string; b?: string };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("loads .env values the shell hasn't set, and never overrides the shell", async () => {
+    const got = await runWithEnv('# creds\nPROBE_A="from file"\nPROBE_B=file-b\n', {
+      PROBE_B: "from-shell",
+    });
+    expect(got).toEqual({ a: "from file", b: "from-shell" });
   });
 });

@@ -1,0 +1,409 @@
+// Benchmark targets. Each one isolates an API shape that real specs have and
+// that loadam must handle to be accurate. A perfect tool scores 100% on every
+// smoke target and finds exactly the planted drift (and nothing else).
+//
+//   smoke: true  → score the k6 smoke run (every op should get a 2xx)
+//   drift: [...] → the drift findings that SHOULD be reported, as
+//                  { op: "METHOD /template", kind }. Any other finding is a
+//                  false positive. Targets without `drift` expect zero findings.
+
+export const targets = [
+  {
+    name: "petstore",
+    title: "Petstore",
+    tests: "Baseline: flat CRUD, integer `id`, plain JSON bodies.",
+    smoke: true,
+    resources: [
+      {
+        name: "pet",
+        collection: "pets",
+        fields: {
+          name: { type: "string", required: true },
+          tag: { type: "string" },
+          status: { type: "string", enum: ["available", "sold"] },
+        },
+      },
+    ],
+  },
+  {
+    name: "accounts",
+    title: "Accounts",
+    tests: "UUID ids in a field named `uuid`; responses wrapped in `{ data }`.",
+    smoke: true,
+    resources: [
+      {
+        name: "user",
+        collection: "users",
+        idField: "uuid",
+        idType: "uuid",
+        wrap: "data",
+        fields: {
+          email: { type: "string", format: "email", required: true },
+          displayName: { type: "string" },
+        },
+      },
+    ],
+  },
+  {
+    name: "blog",
+    title: "Blog",
+    tests:
+      "Nested resources (/authors/{authorId}/posts/{postId}) and a body foreign key (comment.postId).",
+    smoke: true,
+    resources: [
+      {
+        name: "author",
+        collection: "authors",
+        fields: { name: { type: "string", required: true } },
+      },
+      {
+        name: "post",
+        collection: "posts",
+        parent: { resource: "author", param: "authorId" },
+        fields: { title: { type: "string", required: true }, body: { type: "string" } },
+      },
+      {
+        name: "comment",
+        collection: "comments",
+        fields: {
+          postId: { ref: "post", required: true },
+          text: { type: "string", required: true },
+        },
+      },
+    ],
+  },
+  {
+    name: "orders",
+    title: "Orders",
+    tests:
+      "Create returns 201 + Location header with no body; FK field not named <kind>Id (order.buyer, described as the customer).",
+    smoke: true,
+    resources: [
+      {
+        name: "customer",
+        collection: "customers",
+        create: "location",
+        fields: { name: { type: "string", required: true } },
+      },
+      {
+        name: "order",
+        collection: "orders",
+        create: "location",
+        fields: {
+          // Name doesn't say "customer"; the description does (common in real specs).
+          buyer: { ref: "customer", required: true, description: "The customer placing the order" },
+          quantity: { type: "integer", minimum: 1, required: true },
+        },
+      },
+    ],
+  },
+  {
+    name: "ledger",
+    title: "Ledger",
+    tests:
+      "References nothing can infer (transfer.from / transfer.to → Account), corrected by loadam.config.json.",
+    smoke: true,
+    // Written next to the spec as loadam.config.json before loadam runs.
+    config: { refs: { "Transfer.from": "Account", "Transfer.to": "Account" } },
+    resources: [
+      {
+        name: "account",
+        collection: "accounts",
+        fields: { owner: { type: "string", required: true } },
+      },
+      {
+        name: "transfer",
+        collection: "transfers",
+        ops: ["list", "create", "read"],
+        fields: {
+          from: { ref: "account", required: true },
+          to: { ref: "account", required: true },
+          amount: { type: "integer", minimum: 1, required: true },
+        },
+      },
+    ],
+  },
+  {
+    name: "vault",
+    title: "Vault",
+    tests: "Every route needs an API key header; the key comes from the env var loadam names.",
+    smoke: true,
+    auth: { scheme: "apiKey", in: "header", name: "X-API-Key", value: "k-123" },
+    // What a user would export after reading loadam's "required env vars" output.
+    env: { X_API_KEY: "k-123" },
+    resources: [
+      {
+        name: "secret",
+        collection: "secrets",
+        fields: { label: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "tokens",
+    title: "Tokens",
+    tests:
+      "OAuth2 client credentials with a relative tokenUrl: fetch a token, then send it as Bearer.",
+    smoke: true,
+    auth: { scheme: "oauth2", clientId: "bench-client", clientSecret: "bench-secret" },
+    env: { OAUTH_CLIENT_ID: "bench-client", OAUTH_CLIENT_SECRET: "bench-secret" },
+    resources: [
+      {
+        name: "invoice",
+        collection: "invoices",
+        fields: { total: { type: "integer", minimum: 1, required: true } },
+      },
+    ],
+  },
+  {
+    name: "catalog",
+    title: "Catalog",
+    tests:
+      "Read-only seeded API (no create): string ids (`sku`, `slug`) must be harvested from list responses.",
+    smoke: true,
+    resources: [
+      {
+        name: "category",
+        collection: "categories",
+        idField: "slug",
+        idType: "slug",
+        idParam: "categorySlug",
+        ops: ["list", "read"],
+        seed: 3,
+        fields: { label: { type: "string", required: true } },
+      },
+      {
+        name: "product",
+        collection: "products",
+        idField: "sku",
+        idType: "slug",
+        idParam: "sku",
+        ops: ["list", "read"],
+        seed: 5,
+        fields: {
+          title: { type: "string", required: true },
+          categorySlug: { ref: "category", required: true },
+        },
+      },
+    ],
+  },
+  {
+    name: "pokedex",
+    title: "Pokedex",
+    tests:
+      "Hypermedia lists (PokeAPI/DRF style): `{ results: [{ name, url }] }` with no id field; items accept id or name.",
+    smoke: true,
+    resources: [
+      {
+        name: "ability",
+        collection: "ability",
+        idParam: "id",
+        idType: "int",
+        listStyle: "links",
+        lookupByName: true,
+        ops: ["list", "read"],
+        seed: 3,
+        fields: { name: { type: "string", required: true } },
+      },
+      {
+        name: "berry",
+        collection: "berry",
+        idParam: "id",
+        idType: "int",
+        listStyle: "links",
+        lookupByName: true,
+        ops: ["list", "read"],
+        seed: 3,
+        fields: { name: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "petshop",
+    title: "Pet shop",
+    tests:
+      "Petstore v3 shapes: singular `/pet`, no list route except action URL `/pet/findByStatus` with a required query param, `uri` fields, octet-stream upload, bulk array create.",
+    smoke: true,
+    resources: [
+      {
+        name: "pet",
+        collection: "pet",
+        ops: ["create", "read", "delete"],
+        fields: {
+          name: { type: "string", required: true },
+          status: { type: "string", enum: ["available", "pending", "sold"], required: true },
+          photoUrl: { type: "string", format: "uri", required: true },
+        },
+      },
+    ],
+    extras: [
+      {
+        method: "GET",
+        template: "/pet/findByStatus",
+        operation: ({ ref, json }) => ({
+          operationId: "findPetsByStatus",
+          parameters: [
+            {
+              name: "status",
+              in: "query",
+              required: true,
+              schema: {
+                type: "string",
+                enum: ["available", "pending", "sold"],
+                default: "available",
+              },
+            },
+          ],
+          responses: {
+            200: { description: "OK", content: json({ type: "array", items: ref("Pet") }) },
+            400: { description: "Missing status" },
+          },
+        }),
+        handle: ({ query, items }) => {
+          const status = query.get("status");
+          if (!status)
+            return {
+              status: 400,
+              body: { error: "status is required" },
+              reason: "missing query param status",
+            };
+          return { status: 200, body: items("pet").filter((p) => p.status === status) };
+        },
+        example: () => ({ path: "/pet/findByStatus?status=available" }),
+      },
+      {
+        method: "POST",
+        template: "/pet/{petId}/uploadImage",
+        params: { petId: "pet" },
+        operation: ({ json }) => ({
+          operationId: "uploadFile",
+          requestBody: {
+            content: {
+              "application/octet-stream": { schema: { type: "string", format: "binary" } },
+            },
+          },
+          responses: {
+            200: {
+              description: "OK",
+              content: json({ type: "object", properties: { message: { type: "string" } } }),
+            },
+            415: { description: "Wrong content type" },
+          },
+        }),
+        handle: ({ contentType, raw }) => {
+          if (contentType !== "application/octet-stream")
+            return {
+              status: 415,
+              body: { error: `got ${contentType}` },
+              reason: `sent ${contentType || "no content-type"}`,
+            };
+          if (!raw) return { status: 400, body: { error: "empty upload" }, reason: "empty upload" };
+          return { status: 200, body: { message: `${raw.length} bytes` } };
+        },
+        example: (ids) => ({
+          method: "POST",
+          path: `/pet/${ids.pet}/uploadImage`,
+          body: "bytes",
+          contentType: "application/octet-stream",
+        }),
+      },
+      {
+        method: "POST",
+        template: "/pet/createWithList",
+        operation: ({ ref, json }) => ({
+          operationId: "createPetsWithList",
+          requestBody: { content: json({ type: "array", items: ref("NewPet") }) },
+          responses: {
+            200: { description: "OK", content: json({ type: "array", items: ref("Pet") }) },
+            400: { description: "Empty or invalid list" },
+          },
+        }),
+        handle: ({ json, validate, create }) => {
+          if (!Array.isArray(json) || json.length === 0)
+            return { status: 400, body: { error: "no pets provided" }, reason: "empty list" };
+          for (const p of json) {
+            const errors = validate("pet", p);
+            if (errors.length) return { status: 400, body: { errors }, reason: errors.join("; ") };
+          }
+          return {
+            status: 200,
+            body: json.map((p) =>
+              create("pet", { name: p.name, status: p.status, photoUrl: p.photoUrl }),
+            ),
+          };
+        },
+        example: () => ({
+          method: "POST",
+          path: "/pet/createWithList",
+          body: [{ name: "a", status: "sold", photoUrl: "https://example.com/a.png" }],
+        }),
+      },
+    ],
+  },
+  {
+    name: "drift",
+    title: "Inventory (drifted)",
+    tests:
+      "Planted spec-vs-server drift on item endpoints plus a clean resource for false positives.",
+    smoke: false,
+    resources: [
+      {
+        name: "item",
+        collection: "items",
+        ops: ["list", "read"],
+        seed: 3,
+        fields: {
+          name: { type: "string", required: true },
+          price: { type: "number", required: true },
+        },
+      },
+      {
+        name: "warehouse",
+        collection: "warehouses",
+        ops: ["list", "read"],
+        seed: 2,
+        fields: { city: { type: "string", required: true } },
+      },
+      {
+        name: "report",
+        collection: "reports",
+        ops: ["list"],
+        seed: 1,
+        fields: { title: { type: "string", required: true } },
+      },
+      {
+        name: "supplier",
+        collection: "suppliers",
+        ops: ["list", "read"],
+        seed: 2,
+        fields: { name: { type: "string", required: true } },
+      },
+    ],
+    // Server-side lies. Only applied to successful responses, so a tool that
+    // probes with made-up ids (and gets a declared 404) will not see them.
+    // Each list endpoint an item drift depends on stays clean, so the ids
+    // needed to reach it are discoverable.
+    mutateResponse(op, status, body) {
+      if (status !== 200) return null;
+      if (op === "GET /items/{itemId}")
+        return { status, body: { ...body, price: String(body.price) } };
+      if (op === "GET /reports") return { status, body: "id,title\n1,Q3", contentType: "text/csv" };
+      if (op === "GET /warehouses/{warehouseId}") return { status: 410, body: { error: "gone" } };
+      return null;
+    },
+    // The spec declares media-type parameters the server doesn't echo
+    // (`application/json; v=1.0` vs `application/json`). Not drift.
+    patchSpec(spec) {
+      for (const path of ["/suppliers", "/suppliers/{supplierId}"]) {
+        const ok = spec.paths[path].get.responses[200];
+        ok.content = { "application/json; v=1.0": ok.content["application/json"] };
+      }
+      return spec;
+    },
+    drift: [
+      { op: "GET /items/{itemId}", kind: "schema-mismatch" },
+      { op: "GET /reports", kind: "content-type-mismatch" },
+      { op: "GET /warehouses/{warehouseId}", kind: "undeclared-status" },
+    ],
+  },
+];

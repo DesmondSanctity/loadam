@@ -5,6 +5,7 @@ import { inferResourceGraph } from "@loadam/graph";
 import { compileK6 } from "@loadam/test-k6";
 import type { Command } from "commander";
 import { type ActiveSession, createSession } from "../session/index.js";
+import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
 import { withFriendlyErrors } from "../util/errors.js";
 import {
   type RunMode,
@@ -12,15 +13,17 @@ import {
   isInteractive,
   promptForAuthEnv,
   promptForMode,
+  readEnvFile,
   writeEnvFile,
 } from "../util/interactive.js";
-import { digestK6Summary, findK6Binary, runK6 } from "../util/k6.js";
+import { digestK6Summary, envForRun, findK6Binary, runK6 } from "../util/k6.js";
 import { makeOutput } from "../util/output.js";
 import { resolveTarget } from "../util/target.js";
 
 const VALID_MODES: RunMode[] = ["smoke", "load", "both", "skip"];
 
 interface TestOptions {
+  config?: string;
   output: string;
   target?: string;
   fixtureSize?: string;
@@ -48,6 +51,7 @@ export function registerTestCommand(program: Command): void {
       "run after generating: smoke | load | both | skip (default: prompt if interactive, skip otherwise)",
     )
     .option("--no-interactive", "disable all prompts (CI mode)", false)
+    .option("--config <path>", CONFIG_OPTION_HELP)
     .option("--json", "emit a single JSON summary on stdout (CI mode)", false)
     .action(withFriendlyErrors(runTest));
 }
@@ -60,6 +64,7 @@ export async function runTest(spec: string, opts: TestOptions): Promise<void> {
   const specSource = await readFile(specPath, "utf8");
   const ir = await fromOpenApiFile(specPath);
   inferResourceGraph(ir);
+  await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
   out.success(`Parsed ${ir.operations.length} operation${ir.operations.length === 1 ? "" : "s"}`);
 
@@ -259,13 +264,18 @@ async function maybeRunWithSession(
   const allFailed: string[] = [];
   const summary: Record<string, number | string> = {};
 
+  // Credentials collected by the prompt (or written by hand) live in
+  // <rig>/.env. k6 doesn't read .env itself, so hand them over explicitly.
+  const env = envForRun(await readEnvFile(join(cwd, ".env")));
+  const stdout = out.json ? ("stderr" as const) : ("inherit" as const);
+
   if (mode === "smoke" || mode === "both") {
     if (!out.json) {
       out.step("");
       out.step("Running k6 smoke test...");
     }
     const summaryPath = join(session.dir, "k6-smoke-summary.json");
-    result.smokeExit = await runK6({ cwd, script: "smoke.js", summaryPath });
+    result.smokeExit = await runK6({ cwd, script: "smoke.js", summaryPath, env, stdout });
     if (await fileExists(summaryPath)) session.registerArtefact("k6-smoke-summary.json");
     const digest = await digestK6Summary(summaryPath);
     if (digest) {
@@ -296,7 +306,7 @@ async function maybeRunWithSession(
       out.step("Running k6 load test...");
     }
     const summaryPath = join(session.dir, "k6-load-summary.json");
-    result.loadExit = await runK6({ cwd, script: "load.js", summaryPath });
+    result.loadExit = await runK6({ cwd, script: "load.js", summaryPath, env, stdout });
     if (await fileExists(summaryPath)) session.registerArtefact("k6-load-summary.json");
     const digest = await digestK6Summary(summaryPath);
     if (digest) {

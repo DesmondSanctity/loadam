@@ -631,11 +631,19 @@ function computeOverall(
     }
   }
 
+  // Contract runs: pytest's counts, when the suite was run.
+  const tests = meta.summary?.tests;
+  const passedTests = meta.summary?.passed;
+  const testDetail =
+    meta.command === "contract" && typeof tests === "number" && typeof passedTests === "number"
+      ? `${passedTests}/${tests} tests`
+      : "";
+
   // No check data → fall back to exit-code/threshold signal.
   if (thresholdsFailed || (meta.exitCode !== undefined && meta.exitCode !== 0)) {
-    return { cls: "bad", label: "failed", detail: "" };
+    return { cls: "bad", label: "failed", detail: testDetail };
   }
-  return { cls: "ok", label: "passed", detail: "" };
+  return { cls: "ok", label: "passed", detail: testDetail };
 }
 
 interface OpRunMetric {

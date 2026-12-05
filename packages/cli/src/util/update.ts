@@ -26,7 +26,7 @@ export function compareVersions(a: string, b: string): number {
   const parse = (v: string): number[] =>
     v
       .replace(/^v/, "")
-      .split("-")[0]
+      .split("-")[0]! // split() always returns at least one element
       .split(".")
       .map((n) => Number.parseInt(n, 10) || 0);
   const [aa, bb] = [parse(a), parse(b)];
