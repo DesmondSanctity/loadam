@@ -12,7 +12,8 @@
       "coverage",
       "fixtures/ir/**",
       "*.snap",
-      "examples/demo-out/**"
+      "examples/demo-out/**",
+      "website/.astro/**"
     ]
   },
   "formatter": {
@@ -40,5 +41,17 @@
       "semicolons": "always",
       "trailingCommas": "all"
     }
-  }
+  },
+  "overrides": [
+    {
+      "include": ["*.svelte", "*.astro"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useConst": "off"
+          }
+        }
+      }
+    }
+  ]
 }

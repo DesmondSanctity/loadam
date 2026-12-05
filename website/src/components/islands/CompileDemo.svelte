@@ -1,103 +1,109 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+import { onDestroy, onMount } from "svelte";
 
-  interface Line {
-    /** Text to render. Supports color classes via the `{cls}text` shorthand. */
-    text: string;
-    /** Delay before this line starts appearing, in ms. */
-    at: number;
-    /** How the line arrives: 'type' one char at a time, 'print' all at once. */
-    mode?: "type" | "print";
-    /** Extra pause after the line completes. */
-    hold?: number;
-  }
+interface Line {
+  /** Text to render. Supports color classes via the `{cls}text` shorthand. */
+  text: string;
+  /** Delay before this line starts appearing, in ms. */
+  at: number;
+  /** How the line arrives: 'type' one char at a time, 'print' all at once. */
+  mode?: "type" | "print";
+  /** Extra pause after the line completes. */
+  hold?: number;
+}
 
-  const SCRIPT: Line[] = [
-    { at: 0, mode: "type", text: "$ loadam test ./petstore.openapi.yaml", hold: 200 },
-    { at: 700, mode: "print", text: "  {dim}loadam v0.2.4{/}" },
-    { at: 900, mode: "print", text: "  {ok}✓{/} parsed 4 paths · 6 operations · 3 resources" },
-    { at: 1250, mode: "print", text: "  {ok}✓{/} resource graph:" },
-    { at: 1400, mode: "print", text: "      {brand}Pet{/}" },
-    { at: 1500, mode: "print", text: "      ├── {brand}Order{/}" },
-    { at: 1600, mode: "print", text: "      └── {brand}User{/} (author)" },
-    { at: 1900, mode: "print", text: "  {ok}✓{/} generating k6 scripts for 6 operations…" },
-    { at: 2350, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/smoke.js{/}" },
-    { at: 2450, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/load.js{/}" },
-    { at: 2550, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/fixtures.json{/}" },
-    { at: 2800, mode: "print", text: "  {dim}running smoke…{/}" },
-    { at: 3600, mode: "print", text: "  {ok}✓{/} 4/4 ops 2xx · p95 = 42ms · 0 failing thresholds" },
-    { at: 3900, mode: "print", text: "  {ok}✓{/} archived session {brand}2026-07-01T12-15-00-smoke{/}" },
-    { at: 4200, mode: "print", text: "" },
-    { at: 4250, mode: "type", text: "$ loadam report latest --open", hold: 600 },
-    { at: 5300, mode: "print", text: "  {ok}✓{/} rendered {file}report.html{/} (18 KB)" },
-    { at: 5600, mode: "print", text: "  {dim}opening browser…{/}" },
-  ];
+const SCRIPT: Line[] = [
+  { at: 0, mode: "type", text: "$ loadam test ./petstore.openapi.yaml", hold: 200 },
+  { at: 700, mode: "print", text: "  {dim}loadam v0.2.4{/}" },
+  { at: 900, mode: "print", text: "  {ok}✓{/} parsed 4 paths · 6 operations · 3 resources" },
+  { at: 1250, mode: "print", text: "  {ok}✓{/} resource graph:" },
+  { at: 1400, mode: "print", text: "      {brand}Pet{/}" },
+  { at: 1500, mode: "print", text: "      ├── {brand}Order{/}" },
+  { at: 1600, mode: "print", text: "      └── {brand}User{/} (author)" },
+  { at: 1900, mode: "print", text: "  {ok}✓{/} generating k6 scripts for 6 operations…" },
+  { at: 2350, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/smoke.js{/}" },
+  { at: 2450, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/load.js{/}" },
+  { at: 2550, mode: "print", text: "  {ok}✓{/} wrote {file}loadam-out/k6/fixtures.json{/}" },
+  { at: 2800, mode: "print", text: "  {dim}running smoke…{/}" },
+  { at: 3600, mode: "print", text: "  {ok}✓{/} 4/4 ops 2xx · p95 = 42ms · 0 failing thresholds" },
+  {
+    at: 3900,
+    mode: "print",
+    text: "  {ok}✓{/} archived session {brand}2026-07-01T12-15-00-smoke{/}",
+  },
+  { at: 4200, mode: "print", text: "" },
+  { at: 4250, mode: "type", text: "$ loadam report latest --open", hold: 600 },
+  { at: 5300, mode: "print", text: "  {ok}✓{/} rendered {file}report.html{/} (18 KB)" },
+  { at: 5600, mode: "print", text: "  {dim}opening browser…{/}" },
+];
 
-  const LOOP_GAP = 2600;
-  const TOTAL = SCRIPT[SCRIPT.length - 1]!.at + 1500;
+const LOOP_GAP = 2600;
+const TOTAL = SCRIPT[SCRIPT.length - 1]!.at + 1500;
 
-  let rendered = $state<{ text: string; caret: boolean }[]>([]);
-  let cycle = $state(0);
-  let paused = $state(false);
-  let timers: ReturnType<typeof setTimeout>[] = [];
+let rendered = $state<{ text: string; caret: boolean }[]>([]);
+let cycle = $state(0);
+let paused = $state(false);
+let timers: ReturnType<typeof setTimeout>[] = [];
 
-  function schedule() {
-    clearTimers();
-    rendered = [];
-    let carry = "";
-    for (const line of SCRIPT) {
-      if (line.mode === "type") {
-        for (let i = 1; i <= line.text.length; i++) {
-          const chunk = line.text.slice(0, i);
-          const idx = rendered.length;
-          timers.push(
-            setTimeout(() => {
+function schedule() {
+  clearTimers();
+  rendered = [];
+  let carry = "";
+  for (const line of SCRIPT) {
+    if (line.mode === "type") {
+      for (let i = 1; i <= line.text.length; i++) {
+        const chunk = line.text.slice(0, i);
+        const idx = rendered.length;
+        timers.push(
+          setTimeout(
+            () => {
               const arr = [...rendered];
               arr[idx] = { text: chunk, caret: i < line.text.length };
               rendered = arr;
-            }, line.at + i * 30),
-          );
-        }
-      } else {
-        timers.push(
-          setTimeout(() => {
-            rendered = [...rendered, { text: line.text, caret: false }];
-          }, line.at),
+            },
+            line.at + i * 30,
+          ),
         );
       }
-      carry = line.text;
+    } else {
+      timers.push(
+        setTimeout(() => {
+          rendered = [...rendered, { text: line.text, caret: false }];
+        }, line.at),
+      );
     }
-    void carry;
-    timers.push(
-      setTimeout(() => {
-        if (paused) return;
-        cycle += 1;
-        schedule();
-      }, TOTAL + LOOP_GAP),
-    );
+    carry = line.text;
   }
+  void carry;
+  timers.push(
+    setTimeout(() => {
+      if (paused) return;
+      cycle += 1;
+      schedule();
+    }, TOTAL + LOOP_GAP),
+  );
+}
 
-  function clearTimers() {
-    for (const t of timers) clearTimeout(t);
-    timers = [];
+function clearTimers() {
+  for (const t of timers) clearTimeout(t);
+  timers = [];
+}
+
+onMount(schedule);
+onDestroy(clearTimers);
+
+function tokenize(raw: string): { cls: string; text: string }[] {
+  const parts: { cls: string; text: string }[] = [];
+  const re = /\{(dim|ok|warn|bad|brand|file)\}(.*?)\{\/\}/g;
+  let last = 0;
+  for (const m of raw.matchAll(re)) {
+    if (m.index > last) parts.push({ cls: "", text: raw.slice(last, m.index) });
+    parts.push({ cls: m[1]!, text: m[2]! });
+    last = m.index + m[0].length;
   }
-
-  onMount(schedule);
-  onDestroy(clearTimers);
-
-  function tokenize(raw: string): { cls: string; text: string }[] {
-    const parts: { cls: string; text: string }[] = [];
-    const re = /\{(dim|ok|warn|bad|brand|file)\}(.*?)\{\/\}/g;
-    let last = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(raw))) {
-      if (m.index > last) parts.push({ cls: "", text: raw.slice(last, m.index) });
-      parts.push({ cls: m[1]!, text: m[2]! });
-      last = re.lastIndex;
-    }
-    if (last < raw.length) parts.push({ cls: "", text: raw.slice(last) });
-    return parts;
-  }
+  if (last < raw.length) parts.push({ cls: "", text: raw.slice(last) });
+  return parts;
+}
 </script>
 
 <div class="window frame" role="figure" aria-label="Terminal: loadam generating and running a load test">

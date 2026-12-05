@@ -1,44 +1,50 @@
 <script lang="ts">
-  type State = "ok" | "warn" | "bad" | "muted";
+type State = "ok" | "warn" | "bad" | "muted";
 
-  interface Op {
-    method: "GET" | "POST" | "PUT" | "DELETE";
-    path: string;
-    state: State;
-    p95: number | null;
-    dist: { c2: number; c4: number; c5: number };
-  }
+interface Op {
+  method: "GET" | "POST" | "PUT" | "DELETE";
+  path: string;
+  state: State;
+  p95: number | null;
+  dist: { c2: number; c4: number; c5: number };
+}
 
-  const OPS: Op[] = [
-    { method: "GET", path: "/pets", state: "ok", p95: 42, dist: { c2: 100, c4: 0, c5: 0 } },
-    { method: "POST", path: "/pets", state: "ok", p95: 58, dist: { c2: 100, c4: 0, c5: 0 } },
-    { method: "GET", path: "/pets/{id}", state: "warn", p95: 191, dist: { c2: 96, c4: 4, c5: 0 } },
-    { method: "PUT", path: "/pets/{id}", state: "warn", p95: 232, dist: { c2: 93, c4: 7, c5: 0 } },
-    { method: "DELETE", path: "/pets/{id}", state: "bad", p95: 812, dist: { c2: 60, c4: 12, c5: 28 } },
-    { method: "GET", path: "/orders", state: "ok", p95: 71, dist: { c2: 100, c4: 0, c5: 0 } },
-    { method: "POST", path: "/orders", state: "ok", p95: 94, dist: { c2: 99, c4: 1, c5: 0 } },
-    { method: "GET", path: "/orders/{id}", state: "ok", p95: 63, dist: { c2: 100, c4: 0, c5: 0 } },
-    { method: "GET", path: "/users/me", state: "muted", p95: null, dist: { c2: 0, c4: 0, c5: 0 } },
-  ];
+const OPS: Op[] = [
+  { method: "GET", path: "/pets", state: "ok", p95: 42, dist: { c2: 100, c4: 0, c5: 0 } },
+  { method: "POST", path: "/pets", state: "ok", p95: 58, dist: { c2: 100, c4: 0, c5: 0 } },
+  { method: "GET", path: "/pets/{id}", state: "warn", p95: 191, dist: { c2: 96, c4: 4, c5: 0 } },
+  { method: "PUT", path: "/pets/{id}", state: "warn", p95: 232, dist: { c2: 93, c4: 7, c5: 0 } },
+  {
+    method: "DELETE",
+    path: "/pets/{id}",
+    state: "bad",
+    p95: 812,
+    dist: { c2: 60, c4: 12, c5: 28 },
+  },
+  { method: "GET", path: "/orders", state: "ok", p95: 71, dist: { c2: 100, c4: 0, c5: 0 } },
+  { method: "POST", path: "/orders", state: "ok", p95: 94, dist: { c2: 99, c4: 1, c5: 0 } },
+  { method: "GET", path: "/orders/{id}", state: "ok", p95: 63, dist: { c2: 100, c4: 0, c5: 0 } },
+  { method: "GET", path: "/users/me", state: "muted", p95: null, dist: { c2: 0, c4: 0, c5: 0 } },
+];
 
-  let filter = $state<"all" | "failed" | "flaky" | "passed">("all");
+let filter = $state<"all" | "failed" | "flaky" | "passed">("all");
 
-  const shown = $derived(
-    OPS.filter((op) => {
-      if (filter === "all") return true;
-      if (filter === "failed") return op.state === "bad";
-      if (filter === "flaky") return op.state === "warn";
-      if (filter === "passed") return op.state === "ok";
-      return true;
-    }),
-  );
+const shown = $derived(
+  OPS.filter((op) => {
+    if (filter === "all") return true;
+    if (filter === "failed") return op.state === "bad";
+    if (filter === "flaky") return op.state === "warn";
+    if (filter === "passed") return op.state === "ok";
+    return true;
+  }),
+);
 
-  const counts = $derived({
-    all: OPS.length,
-    passed: OPS.filter((o) => o.state === "ok").length,
-    flaky: OPS.filter((o) => o.state === "warn").length,
-    failed: OPS.filter((o) => o.state === "bad").length,
-  });
+const counts = $derived({
+  all: OPS.length,
+  passed: OPS.filter((o) => o.state === "ok").length,
+  flaky: OPS.filter((o) => o.state === "warn").length,
+  failed: OPS.filter((o) => o.state === "bad").length,
+});
 </script>
 
 <div class="report" role="figure" aria-label="Miniature loadam HTML report">

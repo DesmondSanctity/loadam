@@ -3,11 +3,17 @@ type V = boolean | string;
 const cols = ["loadam", "k6", "Schemathesis", "Postman"];
 const rows: { k: string; vals: V[] }[] = [
   { k: "Built from your OpenAPI spec", vals: [true, "you write it", true, "import"] },
-  { k: "Creates related test data in order", vals: [true, "you write it", "needs spec links", "you script it"] },
+  {
+    k: "Creates related test data in order",
+    vals: [true, "you write it", "needs spec links", "you script it"],
+  },
   { k: "Latency per endpoint", vals: [true, "you add it", false, false] },
   { k: "MCP server for AI agents", vals: [true, false, false, false] },
   { k: "Spec vs. live API check", vals: [true, false, true, "you script it"] },
-  { k: "Read-only mode, safe for production", vals: [true, "you write it", "you filter it", "you script it"] },
+  {
+    k: "Read-only mode, safe for production",
+    vals: [true, "you write it", "you filter it", "you script it"],
+  },
   { k: "Shareable offline report", vals: [true, false, false, false] },
   { k: "No telemetry", vals: [true, true, true, false] },
 ];
