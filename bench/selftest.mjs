@@ -41,13 +41,22 @@ async function authHeaders(t, url) {
         : a.flow === "authorizationCode"
           ? { grant_type: "refresh_token", refresh_token: a.refreshTokens[0].token }
           : { grant_type: "client_credentials" };
+    const basic = a.basicClientAuth
+      ? {
+          authorization: `Basic ${Buffer.from(`${a.clientId}:${a.clientSecret}`).toString("base64")}`,
+        }
+      : {};
     const r = await fetch(`${url}/oauth/token`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: { "content-type": "application/x-www-form-urlencoded", ...basic },
       body: new URLSearchParams({
         ...grant,
-        client_id: a.clientId,
-        ...(a.clientSecret ? { client_secret: a.clientSecret } : {}),
+        ...(a.basicClientAuth
+          ? {}
+          : {
+              client_id: a.clientId,
+              ...(a.clientSecret ? { client_secret: a.clientSecret } : {}),
+            }),
       }),
     });
     return { authorization: `Bearer ${(await r.json()).access_token}` };

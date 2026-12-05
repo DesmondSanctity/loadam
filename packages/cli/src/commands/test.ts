@@ -23,6 +23,7 @@ import {
   type ClientCert,
   TLS_FLAG_HELP,
   clientCertEnv,
+  keyForK6,
   missingCertWarning,
   resolveClientCert,
 } from "../util/tls.js";
@@ -382,8 +383,23 @@ interface MaybeRunInput {
   insecure: boolean;
 }
 
+/** Runs k6, with a client key k6 can read: an encrypted PKCS#8 key is re-encrypted for the run. */
 async function maybeRunWithSession(
   input: MaybeRunInput,
+): Promise<{ mode: RunMode; smokeExit?: number; loadExit?: number } | null> {
+  if (input.mode === "skip" || !input.clientCert) return runWithSession(input);
+  const env = { ...process.env, ...(await readEnvFile(join(input.cwd, ".env"))) };
+  const pass = input.clientCert.keyPassEnv ? env[input.clientCert.keyPassEnv] : undefined;
+  const k6Key = await keyForK6(input.clientCert, pass);
+  try {
+    return await runWithSession({ ...input, k6KeyPath: k6Key.key });
+  } finally {
+    await k6Key.cleanup();
+  }
+}
+
+async function runWithSession(
+  input: MaybeRunInput & { k6KeyPath?: string },
 ): Promise<{ mode: RunMode; smokeExit?: number; loadExit?: number } | null> {
   const { mode, cwd, out, session, interactive, preflight, clientCert, insecure } = input;
   if (mode === "skip") return { mode };
@@ -411,6 +427,7 @@ async function maybeRunWithSession(
   const env = envForRun(await readEnvFile(join(cwd, ".env")));
   if (!preflight) env.LOADAM_PREFLIGHT = "0";
   Object.assign(env, clientCertEnv(clientCert, { ...process.env, ...env }));
+  if (input.k6KeyPath) env.LOADAM_TLS_KEY = input.k6KeyPath;
   const args = insecure ? ["--insecure-skip-tls-verify"] : [];
   const stdout = out.json ? ("stderr" as const) : ("inherit" as const);
   warnExpiringTokens({ ...process.env, ...env }, mode, out);

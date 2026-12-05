@@ -116,11 +116,21 @@ k6 sends the certificate on every connection, so it works alongside any other sc
 { "tls": { "cert": "./client.pem", "key": "./client.key", "keyPassEnv": "TLS_KEY_PASS" } }
 ```
 
-The files stay where they are. They aren't copied into the rig or the session archive, which only records that a certificate was used. When you run k6 yourself, set `LOADAM_TLS_CERT` and `LOADAM_TLS_KEY` (absolute paths) and, for an encrypted key, `LOADAM_TLS_KEY_PASS`.
+The files stay where they are. They aren't copied into the rig or the session archive, which only records that a certificate was used.
+
+k6 can't read encrypted keys in the PKCS#8 format that OpenSSL 3 writes (`BEGIN ENCRYPTED PRIVATE KEY`). For such a key, `loadam test` writes a copy encrypted with the same passphrase in the older format k6 reads, to a temporary file only you can read, and deletes it after the run. The key is never written to disk unencrypted.
+
+When you run k6 yourself, set `LOADAM_TLS_CERT` and `LOADAM_TLS_KEY` (absolute paths) and, for an encrypted key, `LOADAM_TLS_KEY_PASS`. An encrypted key must then be in the older format already. To convert one:
+
+```bash
+openssl rsa -in client.key -aes256 -traditional -out client.k6.key
+```
+
+For an EC key, use `openssl ec` instead of `openssl rsa`.
 
 loadam checks that both files hold PEM data before anything runs, and exits with code 2 if not. A spec that declares a `mutualTLS` scheme (OpenAPI 3.1) gets a warning when no certificate is given.
 
-If the API's own certificate is self-signed, k6 can't be told to trust it, so pass `--insecure` to skip verifying it. Only use that against test servers. `loadam diff` and `loadam contract` take `--cert` and `--key` too. They trust extra CAs through `NODE_EXTRA_CA_CERTS` and `REQUESTS_CA_BUNDLE`, respectively. The contract suite can't open an encrypted key, so decrypt it first.
+If the API's own certificate is self-signed, k6 can't be told to trust it, so pass `--insecure` to skip verifying it. Only use that against test servers. `loadam diff` and `loadam contract` take `--cert` and `--key` too. They trust extra CAs through `NODE_EXTRA_CA_CERTS` and `REQUESTS_CA_BUNDLE`, respectively. The contract suite can't open an encrypted key: `loadam contract` stops with exit code 2 and shows the `openssl` command that decrypts a copy.
 
 ## One user per virtual user
 

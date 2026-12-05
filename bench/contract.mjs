@@ -16,6 +16,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSpec, normalize, startServer } from "./lib/api.mjs";
+import { benchCerts } from "./lib/tls.mjs";
 import { targets as allTargets } from "./targets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,21 @@ const log = (...a) => {
 };
 
 // Correct APIs: every finding here is a false positive.
-const CLEAN = ["petstore", "accounts", "blog", "orders", "vault", "tokens"];
+const CLEAN = [
+  "petstore",
+  "accounts",
+  "blog",
+  "orders",
+  "vault",
+  "tokens",
+  // Auth: the suite must get through each scheme, or it reports 401s as bugs.
+  "password",
+  "refresh",
+  "oidc",
+  "mtls",
+  "session",
+  "cookies",
+];
 
 // APIs with planted bugs. Each planted bug names the check code that should
 // report it and `where`: the operation's test ("POST /widgets") or
@@ -172,8 +187,12 @@ export function parseFindings(out) {
     const m = name.match(/test_contract\[(.+)\]/);
     const where = m ? m[1] : /stateful/i.test(name) ? "stateful" : name;
     const codes = new Set([...sections[i + 1].matchAll(/(?:- |❌ )(ST\d{3}) /g)].map((x) => x[1]));
-    if (codes.size) found[where] = new Set([...(found[where] ?? []), ...codes]);
+    found[where] = new Set([...(found[where] ?? []), ...codes]);
   }
+  // A failed test without a check code crashed (a connection or TLS error, say):
+  // count it, or a broken run would read as a clean one. A test can print
+  // several sections (stateful nests one), so this is judged per test.
+  for (const [where, codes] of Object.entries(found)) if (!codes.size) codes.add("error");
   return found;
 }
 
@@ -183,6 +202,17 @@ async function runTarget(def, py, outDir) {
   await mkdir(dir, { recursive: true });
   const specPath = join(dir, "openapi.json");
   await writeFile(specPath, JSON.stringify(buildSpec(t), null, 2));
+  if (t.config) await writeFile(join(dir, "loadam.config.json"), JSON.stringify(t.config, null, 2));
+  // mTLS target: the client certificate, and the bench CA for Python to trust.
+  const certs = t.auth?.scheme === "mtls" ? benchCerts() : null;
+  const certArgs = certs ? ["--cert", certs.clientCert, "--key", certs.clientKey] : [];
+  const certEnv = certs
+    ? {
+        LOADAM_TLS_CERT: certs.clientCert,
+        LOADAM_TLS_KEY: certs.clientKey,
+        REQUESTS_CA_BUNDLE: certs.ca,
+      }
+    : {};
   const server = await startServer(t, { minSeed: 2 });
   const started = Date.now();
   try {
@@ -198,13 +228,14 @@ async function runTarget(def, py, outDir) {
         server.url,
         "--examples",
         String(EXAMPLES),
+        ...certArgs,
       ],
       { cwd: dir },
     );
     if (gen.code !== 0) return { name: t.name, error: `loadam contract failed:\n${gen.out}` };
     const r = await run(py, ["-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short"], {
       cwd: join(dir, "suite"),
-      env: { BASE_URL: server.url, ...(t.env ?? {}) },
+      env: { BASE_URL: server.url, ...(t.env ?? {}), ...certEnv },
     });
     await writeFile(join(dir, "pytest.log"), r.out);
     // pytest: 0 = all passed, 1 = some failed; anything else is a broken run.
