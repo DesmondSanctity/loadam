@@ -183,19 +183,61 @@ function mapSecurityScheme(id: string, s: SecuritySchemeObject): AuthProfile | n
       name: s.name,
     };
   }
-  if (s.type === "oauth2") {
-    const cc = s.flows?.clientCredentials;
-    if (cc) {
-      return {
-        id,
-        kind: "oauth2_cc",
-        tokenUrl: cc.tokenUrl,
-        clientIdEnv: `${envify(id)}_CLIENT_ID`,
-        clientSecretEnv: `${envify(id)}_CLIENT_SECRET`,
-        scopes: cc.scopes ? Object.keys(cc.scopes) : undefined,
-      };
-    }
+  if (s.type === "oauth2") return mapOAuth2(id, s.flows ?? {});
+  // OpenAPI 3.1 only; openapi-types doesn't list it.
+  if ((s as { type: string }).type === "mutualTLS") return { id, kind: "mtls" };
+  return null;
+}
+
+type OAuthFlows = Extract<SecuritySchemeObject, { type: "oauth2" }>["flows"];
+
+/**
+ * Pick the flow a load test can run without a person at a browser: client
+ * credentials, then the password grant, then a refresh token for the
+ * authorization-code flow (which also covers PKCE and device-flow logins:
+ * sign in once by hand and hand loadam the refresh token).
+ */
+export function mapOAuth2(id: string, flows: OAuthFlows): AuthProfile | null {
+  const env = envify(id);
+  const scopes = (s: Record<string, string> | undefined) =>
+    s && Object.keys(s).length > 0 ? Object.keys(s) : undefined;
+  const cc = flows.clientCredentials;
+  if (cc) {
+    return {
+      id,
+      kind: "oauth2_cc",
+      tokenUrl: cc.tokenUrl,
+      clientIdEnv: `${env}_CLIENT_ID`,
+      clientSecretEnv: `${env}_CLIENT_SECRET`,
+      scopes: scopes(cc.scopes),
+    };
   }
+  const pw = flows.password;
+  if (pw) {
+    return {
+      id,
+      kind: "oauth2_password",
+      tokenUrl: pw.tokenUrl,
+      usernameEnv: `${env}_USERNAME`,
+      passwordEnv: `${env}_PASSWORD`,
+      clientIdEnv: `${env}_CLIENT_ID`,
+      clientSecretEnv: `${env}_CLIENT_SECRET`,
+      scopes: scopes(pw.scopes),
+    };
+  }
+  const code = flows.authorizationCode;
+  if (code) {
+    return {
+      id,
+      kind: "oauth2_refresh",
+      tokenUrl: code.refreshUrl ?? code.tokenUrl,
+      refreshTokenEnv: `${env}_REFRESH_TOKEN`,
+      clientIdEnv: `${env}_CLIENT_ID`,
+      clientSecretEnv: `${env}_CLIENT_SECRET`,
+      scopes: scopes(code.scopes),
+    };
+  }
+  // Implicit only: no refresh tokens and no token endpoint to call.
   return null;
 }
 

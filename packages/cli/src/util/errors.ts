@@ -1,13 +1,18 @@
 import { consola } from "consola";
 import { ZodError } from "zod";
 
+/** A problem with what the user passed (flags, config, files): exits 2, not 1. */
+export class UsageError extends Error {
+  readonly exitCode = 2;
+}
+
 /**
  * Wrap a command action to translate raw exceptions into friendly,
  * actionable error messages. Falls back to the original error if we
  * can't recognise it.
  *
- * Exits with code 1 on any failure, so commander never prints stack
- * traces for known error shapes.
+ * Exits with code 1 on any failure (2 for a UsageError), so commander
+ * never prints stack traces for known error shapes.
  */
 export function withFriendlyErrors<A extends unknown[]>(
   fn: (...args: A) => Promise<void>,
@@ -17,7 +22,7 @@ export function withFriendlyErrors<A extends unknown[]>(
       await fn(...args);
     } catch (err) {
       reportError(err);
-      process.exit(1);
+      process.exit(err instanceof UsageError ? err.exitCode : 1);
     }
   };
 }

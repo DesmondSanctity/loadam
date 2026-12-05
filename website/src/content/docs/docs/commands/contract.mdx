@@ -37,6 +37,8 @@ The suite sends `POST`, `PUT`, `PATCH`, and `DELETE` requests with generated dat
 | `--run`                | off                     | Run the suite with pytest after generating, and save the results to the session. |
 | `--python <path>`      | `$LOADAM_PYTHON`, then `python3` | The Python to run it with. It needs Schemathesis 4, pytest, and python-dotenv. |
 | `--config <path>`      | auto                    | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--cert <pem>`         | none                    | Client certificate for APIs that require mutual TLS. With `--run`, the suite sends it; otherwise set `LOADAM_TLS_CERT` and `LOADAM_TLS_KEY` yourself. Trust a private CA with `REQUESTS_CA_BUNDLE`. |
+| `--key <pem>`          | none                    | Private key for `--cert`. It can't be encrypted: Python's `requests` can't open one. |
 | `--json`               | off                     | Print a single JSON summary to stdout.                                      |
 
 At test time, a `BASE_URL` environment variable overrides the URL in `conftest.py`.

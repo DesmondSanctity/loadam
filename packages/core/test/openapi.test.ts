@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromOpenApiFile, parseIR } from "../src/index.js";
+import { fromOpenApi, fromOpenApiFile, parseIR } from "../src/index.js";
 
 const PETSTORE = new URL("../../../fixtures/specs/petstore.openapi.yaml", import.meta.url).pathname;
 
@@ -89,5 +89,84 @@ describe("openapi adapter — petstore", () => {
     for (const op of ir.operations) {
       expect(op.security).toEqual([{ profileId: "apiKeyAuth" }]);
     }
+  });
+});
+
+describe("openapi adapter — OAuth2 flows and mutual TLS", () => {
+  const docWith = (schemes: Record<string, unknown>) =>
+    ({
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: {},
+      components: { securitySchemes: schemes },
+    }) as unknown as Parameters<typeof fromOpenApi>[0];
+  const authOf = (scheme: unknown) => fromOpenApi(docWith({ oauth: scheme })).auth[0];
+
+  it("prefers client credentials over every other flow", () => {
+    const p = authOf({
+      type: "oauth2",
+      flows: {
+        password: { tokenUrl: "/pw", scopes: {} },
+        clientCredentials: { tokenUrl: "/cc", scopes: { read: "" } },
+      },
+    });
+    expect(p).toMatchObject({ kind: "oauth2_cc", tokenUrl: "/cc", scopes: ["read"] });
+  });
+
+  it("maps the password flow to the password grant", () => {
+    const p = authOf({
+      type: "oauth2",
+      flows: {
+        authorizationCode: { authorizationUrl: "/a", tokenUrl: "/t", scopes: {} },
+        password: { tokenUrl: "/token", scopes: {} },
+      },
+    });
+    expect(p).toEqual({
+      id: "oauth",
+      kind: "oauth2_password",
+      tokenUrl: "/token",
+      usernameEnv: "OAUTH_USERNAME",
+      passwordEnv: "OAUTH_PASSWORD",
+      clientIdEnv: "OAUTH_CLIENT_ID",
+      clientSecretEnv: "OAUTH_CLIENT_SECRET",
+      scopes: undefined,
+    });
+  });
+
+  it("maps the authorization-code flow to a refresh token, using refreshUrl when given", () => {
+    const p = authOf({
+      type: "oauth2",
+      flows: {
+        authorizationCode: {
+          authorizationUrl: "/authorize",
+          tokenUrl: "/token",
+          refreshUrl: "/refresh",
+          scopes: { "notes:read": "" },
+        },
+      },
+    });
+    expect(p).toMatchObject({
+      kind: "oauth2_refresh",
+      tokenUrl: "/refresh",
+      refreshTokenEnv: "OAUTH_REFRESH_TOKEN",
+      clientIdEnv: "OAUTH_CLIENT_ID",
+      scopes: ["notes:read"],
+    });
+  });
+
+  it("skips implicit-only schemes, which have no token endpoint", () => {
+    const ir = fromOpenApi(
+      docWith({
+        oauth: { type: "oauth2", flows: { implicit: { authorizationUrl: "/a", scopes: {} } } },
+      }),
+    );
+    expect(ir.auth).toEqual([{ id: "none", kind: "none" }]);
+  });
+
+  it("maps mutualTLS to an mtls profile", () => {
+    expect(fromOpenApi(docWith({ cert: { type: "mutualTLS" } })).auth[0]).toEqual({
+      id: "cert",
+      kind: "mtls",
+    });
   });
 });

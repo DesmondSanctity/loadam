@@ -159,6 +159,85 @@ export const targets = [
     ],
   },
   {
+    name: "password",
+    title: "Password",
+    tests:
+      "OAuth2 password grant (a public client: client id, no secret) with 8s tokens. loadam must swap the username and password for tokens and keep them fresh under load.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "oauth2",
+      flow: "password",
+      clientId: "bench-app",
+      ttl: 8,
+      users: [{ username: "cy@example.com", password: "pw-cy" }], // ggignore: fake credentials for the in-process mock API
+    },
+    env: {
+      OAUTH_USERNAME: "cy@example.com",
+      OAUTH_PASSWORD: "pw-cy",
+      OAUTH_CLIENT_ID: "bench-app",
+    }, // ggignore: fake credentials for the in-process mock API
+    badEnv: { OAUTH_PASSWORD: "wrong" }, // ggignore: fake credentials for the in-process mock API
+    resources: [
+      {
+        name: "ticket",
+        collection: "tickets",
+        fields: { title: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "refresh",
+    title: "Refresh",
+    tests:
+      "Authorization-code OAuth2: loadam gets one refresh token per user (as from a browser login) and must swap it for 8s access tokens. The server rotates refresh tokens, so each VU has to keep the new one, and the preflight check's rotation must reach the VU that shares its user.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "oauth2",
+      flow: "authorizationCode",
+      clientId: "bench-app",
+      clientSecret: "bench-secret",
+      ttl: 8,
+      rotate: true,
+      refreshTokens: Array.from({ length: 10 }, (_, i) => ({
+        token: `rt-seed-${i + 1}`,
+        user: `user${i + 1}@example.com`,
+      })),
+    },
+    // diff and the contract suite use the first user's token; k6 VUs use the CSV.
+    env: {
+      OAUTH_REFRESH_TOKEN: "rt-seed-1",
+      OAUTH_CLIENT_ID: "bench-app",
+      OAUTH_CLIENT_SECRET: "bench-secret",
+    }, // ggignore: fake credentials for the in-process mock API
+    users: `OAUTH_REFRESH_TOKEN\n${Array.from({ length: 10 }, (_, i) => `rt-seed-${i + 1}`).join("\n")}\n`,
+    badEnv: { OAUTH_REFRESH_TOKEN: "rt-revoked" },
+    resources: [
+      {
+        name: "doc",
+        collection: "docs",
+        fields: { title: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "mtls",
+    title: "Client certificate",
+    tests:
+      "An HTTPS API that refuses connections without a client certificate (mutualTLS in an OpenAPI 3.1 spec). loadam must send the certificate on every connection under load, and stop with exit 2 before any load when there is none.",
+    smoke: true,
+    load: true,
+    auth: { scheme: "mtls" },
+    resources: [
+      {
+        name: "device",
+        collection: "devices",
+        fields: { serial: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
     name: "session",
     title: "Session",
     tests:

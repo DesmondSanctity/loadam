@@ -241,8 +241,62 @@ describe("compileK6 — auth", () => {
     expect(config).toContain(`h['Authorization'] = 'Bearer ' + t;`);
     expect(config).toContain("BASE_URL.replace(/^(https?:\\/\\/[^/]+).*$/i, '$1')");
     // Fetched again before it expires, not cached forever.
-    expect(config).toContain("expiresIn: Number(body.expires_in) || 0");
+    expect(config).toContain("expiresIn: Number(b.expires_in) || 0");
     expect(config).toContain("function __cached(id, fetchFn)");
+  });
+
+  it("swaps a username and password for tokens (password grant)", () => {
+    const ir = withAuth({
+      oauth: { type: "oauth2", flows: { password: { tokenUrl: "/token", scopes: { read: "" } } } },
+    });
+    const { files, auth } = compileK6(ir);
+    const config = files["config.js"]!;
+    expect(auth.envVars).toEqual(["OAUTH_PASSWORD", "OAUTH_USERNAME"]);
+    expect(auth.optionalEnvVars).toEqual(["OAUTH_CLIENT_ID", "OAUTH_CLIENT_SECRET"]);
+    expect(config).toContain(
+      `{ grant_type: "password", username: __env("OAUTH_USERNAME"), password: __env("OAUTH_PASSWORD"), scope: "read" }`,
+    );
+    // Wrong credentials stop the run before load: the preflight tries the grant.
+    expect(config).toContain("OAuth2 password token request to /token failed");
+    expect(files[".env.example"]).toContain("# OAUTH_CLIENT_ID=");
+  });
+
+  it("uses a refresh token, keeping the rotated one per VU", () => {
+    const ir = withAuth({
+      oauth: {
+        type: "oauth2",
+        flows: {
+          authorizationCode: { authorizationUrl: "/a", tokenUrl: "/token", scopes: {} },
+        },
+      },
+    });
+    const { files, auth } = compileK6(ir);
+    const config = files["config.js"]!;
+    expect(auth.envVars).toEqual(["OAUTH_CLIENT_ID", "OAUTH_REFRESH_TOKEN"]);
+    expect(config).toContain(`refresh_token: __refresh["oauth"] || __env("OAUTH_REFRESH_TOKEN")`);
+    expect(config).toContain(
+      "if (form.grant_type === 'refresh_token' && b.refresh_token) __refresh[id] = String(b.refresh_token);",
+    );
+    expect(config).toContain("If your provider rotates refresh tokens");
+  });
+
+  it("sends the client in a Basic header when clientAuth is basic", () => {
+    const ir = withAuth({
+      oauth: { type: "oauth2", flows: { clientCredentials: { tokenUrl: "/t", scopes: {} } } },
+    });
+    const p = ir.auth[0]!;
+    if (p.kind === "oauth2_cc") p.clientAuth = "basic";
+    const config = compileK6(ir).files["config.js"]!;
+    expect(config).toContain(`__env("OAUTH_CLIENT_ID"), __env("OAUTH_CLIENT_SECRET"), true);`);
+  });
+
+  it("sends a client certificate only when one is configured", () => {
+    const ir = withAuth({ cert: { type: "mutualTLS" } });
+    const { files } = compileK6(ir);
+    expect(files["config.js"]).toContain("export const TLS_AUTH = (function () {");
+    expect(files["config.js"]).toContain("ready: function () { return TLS_AUTH.length > 0; }");
+    for (const f of ["smoke.js", "load.js"])
+      expect(files[f]).toContain("...(TLS_AUTH.length > 0 ? { tlsAuth: TLS_AUTH } : {}),");
   });
 
   it("sends cookie api keys as a Cookie header", () => {

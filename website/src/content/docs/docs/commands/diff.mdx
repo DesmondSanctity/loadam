@@ -26,6 +26,9 @@ loadam diff ./openapi.yaml --target $URL --json | jq .counts
 | `--path-param <kv...>`     |           | Path parameter values in `name=value` form. Repeatable. Use these when loadam can't find an ID on its own. |
 | `--fail-on <severity>`     | `error`   | Exit with code 1 when there are findings at this level: `error`, `warning`, or `never`. |
 | `--config <path>`          | auto      | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--cert <pem>`             |           | Client certificate for APIs that require mutual TLS. Trust a private CA with `NODE_EXTRA_CA_CERTS`. |
+| `--key <pem>`              |           | Private key for `--cert`.                                                           |
+| `--key-pass-env <var>`     |           | Env var holding the passphrase of an encrypted `--key`.                             |
 | `--json`                   | off       | Print a single JSON summary to stdout. The report is still written if you pass `-o`. |
 
 Credentials come from the same env vars the other commands use. See [Auth profiles](/docs/guides/auth-profiles). If some are missing, loadam tells you, and protected endpoints will likely return 401.

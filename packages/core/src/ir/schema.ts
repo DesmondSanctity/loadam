@@ -68,6 +68,9 @@ export type Server = z.infer<typeof Server>;
 
 // ─── auth ──────────────────────────────────────────────────────────────────
 
+/** How an OAuth2 client identifies itself: form fields (default) or an HTTP Basic header. */
+export const OAuthClientAuth = z.enum(["body", "basic"]);
+
 export const AuthProfile = z.discriminatedUnion("kind", [
   z.object({ id: z.string(), kind: z.literal("none") }),
   z.object({
@@ -95,6 +98,39 @@ export const AuthProfile = z.discriminatedUnion("kind", [
     clientIdEnv: z.string(),
     clientSecretEnv: z.string(),
     scopes: z.array(z.string()).optional(),
+    clientAuth: OAuthClientAuth.optional(),
+  }),
+  /** OAuth2 password grant: a username and password swapped for a token. */
+  z.object({
+    id: z.string(),
+    kind: z.literal("oauth2_password"),
+    tokenUrl: z.string(),
+    usernameEnv: z.string(),
+    passwordEnv: z.string(),
+    /** Sent only when set at runtime: many password-grant servers don't need a client. */
+    clientIdEnv: z.string().optional(),
+    clientSecretEnv: z.string().optional(),
+    scopes: z.array(z.string()).optional(),
+    clientAuth: OAuthClientAuth.optional(),
+  }),
+  /**
+   * OAuth2 refresh_token grant: a refresh token obtained once by hand (through
+   * the browser login, PKCE or device flow) swapped for access tokens.
+   */
+  z.object({
+    id: z.string(),
+    kind: z.literal("oauth2_refresh"),
+    tokenUrl: z.string(),
+    refreshTokenEnv: z.string(),
+    clientIdEnv: z.string(),
+    clientSecretEnv: z.string().optional(),
+    scopes: z.array(z.string()).optional(),
+    clientAuth: OAuthClientAuth.optional(),
+  }),
+  /** A client certificate. It belongs to the connection, so requests carry nothing. */
+  z.object({
+    id: z.string(),
+    kind: z.literal("mtls"),
   }),
   z.object({
     id: z.string(),

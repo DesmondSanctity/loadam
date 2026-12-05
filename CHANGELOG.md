@@ -4,6 +4,22 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **OAuth2 with a user.** OAuth2 schemes that need a user now work in the k6 rig, the contract suite and `loadam diff`. Before, only client credentials did, and any other flow got no auth at all.
+  - **Password grant** (`flows.password`): `<SCHEME>_USERNAME` and `<SCHEME>_PASSWORD` are swapped for tokens; the client ID and secret are sent when set.
+  - **Refresh tokens** (`flows.authorizationCode`, which covers PKCE and device-flow logins): sign in once, put the refresh token in `<SCHEME>_REFRESH_TOKEN`, and each VU swaps it for access tokens. Rotated refresh tokens are kept per VU, including the one the credential check rotates before load starts. `--users` can give each VU its own refresh token.
+  - When a scheme lists several flows, loadam picks client credentials, then password, then refresh token.
+  - `auth.oauth2` in `loadam.config.json` picks another grant, sets the token URL for `openIdConnect` schemes, and can send the client in an HTTP Basic header (`"clientAuth": "basic"`).
+  - The credential check before load now covers OAuth2 token requests, so wrong OAuth2 credentials exit with code 2 too.
+- **Client certificates (mTLS).** `--cert` and `--key` on `loadam test`, `loadam diff` and `loadam contract` (or `tls` in `loadam.config.json`) send a client certificate on every connection. `--key-pass-env` names the env var holding an encrypted key's passphrase (`test` and `diff`). The files are checked to hold PEM data up front and are never copied into the rig or the session archive. OpenAPI 3.1 `mutualTLS` schemes are read, and warn when no certificate is given. A failed TLS handshake stops the run before load with exit code 2 and a hint. `loadam test --insecure` skips verifying a self-signed API certificate.
+- **Benchmark:** `password` (password grant, public client), `refresh` (rotating refresh tokens, one per user for ten users) and `mtls` (an HTTPS API that requires a client certificate) targets. Each runs the short load test and must stop with exit 2 on bad credentials. The bench self-test's ideal client now logs in for the login targets, so `pnpm bench` runs again.
+
+### Changed
+
+- **IR:** auth profiles gain `oauth2_password`, `oauth2_refresh` and `mtls` kinds, and OAuth2 profiles an optional `clientAuth`. These are additive; the IR stays at version 1.
+- The k6 rig's `.env.example` lists optional env vars (such as a password-grant client ID) as commented lines.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

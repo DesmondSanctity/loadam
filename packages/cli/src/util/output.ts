@@ -12,6 +12,8 @@ export interface OutputSink {
   info(msg: string): void;
   success(msg: string): void;
   step(msg: string): void;
+  /** Shown in JSON mode too, on stderr: stdout stays one JSON document. */
+  warn(msg: string): void;
   /** Emit the final structured result. In text mode this is a no-op aside from a hint line. */
   result(payload: Record<string, unknown>): void;
 }
@@ -24,6 +26,7 @@ export function makeOutput(jsonMode: boolean): OutputSink {
       info: () => undefined,
       success: () => undefined,
       step: () => undefined,
+      warn: (m) => process.stderr.write(`warning: ${m}\n`),
       result(payload) {
         process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
       },
@@ -35,6 +38,7 @@ export function makeOutput(jsonMode: boolean): OutputSink {
     info: (m) => consola.info(m),
     success: (m) => consola.success(m),
     step: (m) => consola.log(m),
+    warn: (m) => consola.warn(m),
     result: () => undefined,
   };
 }

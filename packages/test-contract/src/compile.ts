@@ -97,6 +97,14 @@ function collectEnvVars(profiles: AuthProfile[]): string[] {
         out.add(p.clientIdEnv);
         out.add(p.clientSecretEnv);
         break;
+      case "oauth2_password":
+        out.add(p.usernameEnv);
+        out.add(p.passwordEnv);
+        break;
+      case "oauth2_refresh":
+        out.add(p.refreshTokenEnv);
+        out.add(p.clientIdEnv);
+        break;
     }
   }
   return [...out].sort();
@@ -215,10 +223,27 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).parent / ".env")
 
 BASE_URL = os.getenv("BASE_URL", ${JSON.stringify(baseUrl)})
+
+# Client certificate for mutual TLS: \`loadam contract --cert/--key --run\` sets these.
+TLS_CERT = os.getenv("LOADAM_TLS_CERT")
+TLS_KEY = os.getenv("LOADAM_TLS_KEY")
+TLS = {"cert": (TLS_CERT, TLS_KEY)} if TLS_CERT and TLS_KEY else {}
+
+
+def _ssl_context():
+    """For loadam's own token and login calls: the client certificate, and REQUESTS_CA_BUNDLE if set."""
+    import ssl
+
+    ctx = ssl.create_default_context(cafile=os.getenv("REQUESTS_CA_BUNDLE") or None)
+    if TLS:
+        ctx.load_cert_chain(TLS_CERT, TLS_KEY)
+    return ctx
 `;
   const relevant = profiles.filter((p) => p.kind !== "none" && p.kind !== "custom");
   if (relevant.length === 0) return `${head}\n# The spec declares no authentication.\n`;
-  const usesOAuth = relevant.some((p) => p.kind === "oauth2_cc");
+  const usesOAuth = relevant.some(
+    (p) => p.kind === "oauth2_cc" || p.kind === "oauth2_password" || p.kind === "oauth2_refresh",
+  );
   const usesLogin = relevant.some((p) => p.kind === "login");
   const lines: string[] = [
     "def _credentials() -> dict:",
@@ -303,10 +328,25 @@ BASE_URL = os.getenv("BASE_URL", ${JSON.stringify(baseUrl)})
         );
         break;
       }
-      case "oauth2_cc": {
-        lines.push(`    if ${env(p.clientIdEnv)} and ${env(p.clientSecretEnv)}:`);
+      case "oauth2_cc":
+      case "oauth2_password":
+      case "oauth2_refresh": {
+        const py = (v: string | undefined) => (v ? env(v) : "None");
+        const [cond, form] =
+          p.kind === "oauth2_cc"
+            ? [[p.clientIdEnv, p.clientSecretEnv], `{"grant_type": "client_credentials"}`]
+            : p.kind === "oauth2_password"
+              ? [
+                  [p.usernameEnv, p.passwordEnv],
+                  `{"grant_type": "password", "username": ${env(p.usernameEnv)}, "password": ${env(p.passwordEnv)}}`,
+                ]
+              : [
+                  [p.refreshTokenEnv, p.clientIdEnv],
+                  `{"grant_type": "refresh_token", "refresh_token": _REFRESH.get(${JSON.stringify(p.id)}) or ${env(p.refreshTokenEnv)}}`,
+                ];
+        lines.push(`    if ${cond.map(env).join(" and ")}:`);
         lines.push(
-          `        token = _oauth_token(${JSON.stringify(p.tokenUrl)}, ${env(p.clientIdEnv)}, ${env(p.clientSecretEnv)}, ${JSON.stringify((p.scopes ?? []).join(" "))})`,
+          `        token = _oauth_token(${JSON.stringify(p.id)}, ${JSON.stringify(p.tokenUrl)}, ${form}, ${py(p.clientIdEnv)}, ${py(p.clientSecretEnv)}, ${JSON.stringify((p.scopes ?? []).join(" "))}, ${p.clientAuth === "basic" ? "True" : "False"})`,
           "        if token:",
           `            out["headers"]["Authorization"] = "Bearer " + token`,
         );
@@ -319,23 +359,43 @@ BASE_URL = os.getenv("BASE_URL", ${JSON.stringify(baseUrl)})
   const oauth = usesOAuth
     ? `
 
-def _oauth_token(token_url: str, client_id: str, client_secret: str, scope: str):
-    """OAuth2 client-credentials token. A relative tokenUrl resolves against BASE_URL."""
+_OAUTH: dict = {}
+_REFRESH: dict = {}
+
+
+def _oauth_token(key: str, token_url: str, form: dict, client_id, client_secret, scope: str, basic: bool):
+    """OAuth2 token, fetched again shortly before it expires. A relative tokenUrl resolves against BASE_URL."""
+    cached = _OAUTH.get(key)
+    if cached and (not cached[1] or time.time() < cached[1] - min(30, (cached[1] - cached[2]) * 0.1)):
+        return cached[0]
     url = urljoin(BASE_URL.rstrip("/") + "/", token_url)
-    form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret}
+    headers = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}
+    form = dict(form)
     if scope:
         form["scope"] = scope
-    req = urllib.request.Request(
-        url,
-        data=urlencode(form).encode(),
-        headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
-    )
+    if client_id and basic:
+        pair = quote(client_id, safe="") + ":" + quote(client_secret or "", safe="")
+        headers["Authorization"] = "Basic " + base64.b64encode(pair.encode()).decode()
+    elif client_id:
+        form["client_id"] = client_id
+        if client_secret:
+            form["client_secret"] = client_secret
+    req = urllib.request.Request(url, data=urlencode(form).encode(), headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read().decode()).get("access_token")
+        with urllib.request.urlopen(req, timeout=10, context=_ssl_context()) as resp:
+            payload = json.loads(resp.read().decode())
     except Exception as exc:  # noqa: BLE001 — report, don't crash collection
-        print(f"loadam: OAuth2 token request to {url} failed: {exc}")
+        print(f"loadam: OAuth2 {form.get('grant_type')} token request to {url} failed: {exc}")
         return None
+    token = payload.get("access_token")
+    if not token:
+        return None
+    if form.get("grant_type") == "refresh_token" and payload.get("refresh_token"):
+        _REFRESH[key] = payload["refresh_token"]  # the provider rotated it
+    now = time.time()
+    ttl = payload.get("expires_in")
+    _OAUTH[key] = (token, now + ttl if isinstance(ttl, (int, float)) and ttl > 0 else 0, now)
+    return token
 `
     : "";
   const login = usesLogin
@@ -381,7 +441,7 @@ def _login_call(method: str, path: str, body: dict, token_path, form: bool):
         url, data=data, method=method, headers={"Content-Type": content_type, "Accept": "application/json"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=10, context=_ssl_context()) as resp:
             if token_path is None:
                 raw = resp.headers.get_all("Set-Cookie") or []
                 pairs = [c.split(";")[0] for c in raw]
@@ -402,10 +462,11 @@ def _login_call(method: str, path: str, body: dict, token_path, form: bool):
 `
     : "";
   const imports = [
-    relevant.some((p) => p.kind === "basic") || usesLogin ? "import base64" : "",
-    usesLogin ? "import re\nimport time" : "",
+    relevant.some((p) => p.kind === "basic") || usesLogin || usesOAuth ? "import base64" : "",
+    usesLogin ? "import re" : "",
+    usesLogin || usesOAuth ? "import time" : "",
     usesOAuth || usesLogin
-      ? `import json\nimport urllib.request\nfrom urllib.parse import urlencode${usesOAuth ? ", urljoin" : ""}`
+      ? `import json\nimport urllib.request\nfrom urllib.parse import urlencode${usesOAuth ? ", quote, urljoin" : ""}`
       : "",
   ]
     .filter(Boolean)
@@ -457,6 +518,8 @@ def test_stateful():
         "--max-examples", "${examples}",
         "--seed", "1",
     ]
+    if TLS:
+        cmd += ["--request-cert", TLS_CERT, "--request-cert-key", TLS_KEY]
     env = {**os.environ, "SCHEMATHESIS_HOOKS": str(HOOKS_PATH)}
     result = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if result.returncode != 0:
@@ -482,6 +545,7 @@ ${stateful ? "\nimport os\nimport subprocess\nimport sys\n\nimport pytest\n" : "
 from hypothesis import HealthCheck, settings
 
 from conftest import ${stateful ? "BASE_URL, CONFIG_PATH, HOOKS_PATH, SPEC_PATH, " : ""}schema
+from loadam_hooks import ${stateful ? "TLS, TLS_CERT, TLS_KEY" : "TLS"}
 
 
 @schema.parametrize()
@@ -493,7 +557,7 @@ from conftest import ${stateful ? "BASE_URL, CONFIG_PATH, HOOKS_PATH, SPEC_PATH,
     suppress_health_check=list(HealthCheck),
 )
 def test_contract(case):
-    case.call_and_validate()
+    case.call_and_validate(**TLS)
 ${statefulBlock}`;
 }
 

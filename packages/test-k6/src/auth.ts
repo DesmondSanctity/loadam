@@ -5,6 +5,8 @@ type Login = Extract<AuthProfile, { kind: "login" }>;
 export interface AuthEmission {
   /** Required env vars (for .env.example and the CLI's prompts). */
   envVars: string[];
+  /** Env vars used when set, never prompted for (listed in .env.example). */
+  optionalEnvVars: string[];
   /** Notes for the README and the CLI. */
   notes: string[];
   /** Operation ids that log in for an auth profile: kept out of the measured flow. */
@@ -37,6 +39,7 @@ export function apiKeyEnv(p: Extract<AuthProfile, { kind: "apiKey" }>): string {
  */
 export function emitAuth(ir: IR): AuthEmission {
   const envVars = new Set<string>();
+  const optionalEnv = new Set<string>();
   const notes: string[] = [];
   const profiles = ir.auth.filter((p) => p.kind !== "none");
   const known = new Set(profiles.map((p) => p.id));
@@ -146,23 +149,28 @@ export function emitAuth(ir: IR): AuthEmission {
         );
         break;
       }
-      case "oauth2_cc": {
-        envVars.add(p.clientIdEnv);
-        envVars.add(p.clientSecretEnv);
+      case "oauth2_cc":
+      case "oauth2_password":
+      case "oauth2_refresh": {
+        const { required, optional } = oauthEnv(p);
+        for (const v of required) envVars.add(v);
+        for (const v of optional) optionalEnv.add(v);
         renew[p.id] = p.id;
         fetchers.push(emitOAuthFetcher(p));
-        notes.push(
-          `OAuth2 client credentials ("${p.id}"): each VU fetches a token from ${p.tokenUrl} using \`${p.clientIdEnv}\`/\`${p.clientSecretEnv}\`, and fetches a new one before it expires.`,
-        );
+        notes.push(oauthNote(p));
         entries.push(
           entry(
             p.id,
-            `!!(__env(${lit(p.clientIdEnv)}) && __env(${lit(p.clientSecretEnv)}))`,
+            readyFor(new Set(required)),
             `const t = __cached(${lit(p.id)}, ${oauthFn(p)}); if (t) h['Authorization'] = 'Bearer ' + t;`,
           ),
         );
         break;
       }
+      case "mtls":
+        // The certificate belongs to the connection (options.tlsAuth), so requests carry nothing.
+        entries.push(entry(p.id, "TLS_AUTH.length > 0", ""));
+        break;
       case "custom":
         notes.push(`Custom auth signer "${p.signerRef}": wire it up by hand in config.js.`);
         entries.push(entry(p.id, "false", ""));
@@ -196,6 +204,8 @@ export function emitAuth(ir: IR): AuthEmission {
     return all.length > 0 ? [all] : [];
   })();
 
+  const oauth = profiles.filter((p): p is OAuth => OAUTH_KINDS.has(p.kind));
+
   const runtime = `
 // ─── auth ──────────────────────────────────────────────────────────────────
 // Credentials come from env vars, or from this VU's row of users.csv when the
@@ -228,7 +238,7 @@ export function userCount() {
 
 function __env(name) {
   if (USERS.length > 0) {
-    const row = USERS[(Math.max(__VU, 1) - 1) % USERS.length];
+    const row = USERS[__row(__VU)];
     if (row[name]) return row[name];
   }
   return (typeof __ENV !== 'undefined' && __ENV[name]) || '';
@@ -282,7 +292,42 @@ function __authUrl(u) {
   return BASE_URL.replace(/\\/$/, '') + '/' + u;
 }
 
+// Client certificate for mutual TLS: absolute paths from \`loadam test --cert/--key\`,
+// read once at init. k6 sends it on every connection.
+export const TLS_AUTH = (function () {
+  const cert = typeof __ENV !== 'undefined' && __ENV.LOADAM_TLS_CERT;
+  const key = typeof __ENV !== 'undefined' && __ENV.LOADAM_TLS_KEY;
+  if (!cert || !key) return [];
+  // No \`domains\`: k6 deprecated it and picks the certificate per server itself.
+  const auth = { cert: open(cert), key: open(key) };
+  if (__ENV.LOADAM_TLS_KEY_PASS) auth.password = __ENV.LOADAM_TLS_KEY_PASS;
+  return [auth];
+})();
+
 const authRefreshes = new Counter('loadam_auth_refreshes');
+
+// Refresh tokens a provider handed back (rotation), per VU.
+const __refresh = {};
+
+// This VU's row of users.csv, or -1 without one.
+function __row(vu) {
+  return USERS.length > 0 ? (Math.max(vu, 1) - 1) % USERS.length : -1;
+}
+
+/** What setup() learned that VUs need: refresh tokens it rotated while checking credentials. */
+export function authHandoff() {
+  return { row: __row(__VU), refresh: Object.assign({}, __refresh) };
+}
+
+let __adopted = false;
+
+/** Take over refresh tokens setup() rotated, so the VU that shares its user doesn't send a spent one. */
+export function adoptAuth(data) {
+  if (__adopted) return;
+  __adopted = true;
+  if (data && data.refresh && data.row === __row(__VU)) Object.assign(__refresh, data.refresh);
+}
+${oauth.length > 0 ? OAUTH_RUNTIME : ""}
 const __tokens = {};
 
 // A fetched credential, cached per VU and fetched again shortly before it expires.
@@ -340,9 +385,15 @@ export function renewAuth(ids) {
   return any;
 }
 
-/** Logins that fail with the current credentials, as readable messages. */
+/** Logins and token requests that fail with the current credentials, as readable messages. */
 export function checkLogins() {
   const failed = [];
+${oauth
+  .map(
+    (p) =>
+      `  if (${readyFor(new Set(oauthEnv(p).required))} && !__cached(${lit(p.id)}, ${oauthFn(p)})) failed.push(${lit(`OAuth2 ${GRANT[p.kind]} token request to ${p.tokenUrl} failed`)});`,
+  )
+  .join("\n")}
 ${logins
   .filter((l) => opsById.has(l.operationId))
   .map(
@@ -364,6 +415,7 @@ export function authQuery() {
 
   return {
     envVars: [...envVars].sort(),
+    optionalEnvVars: [...optionalEnv].filter((v) => !envVars.has(v)).sort(),
     notes,
     loginOps,
     renewable: Object.keys(renew).length > 0,
@@ -470,29 +522,92 @@ function ${loginFn(l)}() {
 `;
 }
 
-function emitOAuthFetcher(p: Extract<AuthProfile, { kind: "oauth2_cc" }>): string {
-  const scope = p.scopes?.length
-    ? ` + '&scope=' + encodeURIComponent(${lit(p.scopes.join(" "))})`
-    : "";
-  return `
-// OAuth2 client credentials token for "${p.id}". A relative tokenUrl resolves against BASE_URL.
-function ${oauthFn(p)}() {
-  const id = __env(${lit(p.clientIdEnv)});
-  const secret = __env(${lit(p.clientSecretEnv)});
-  if (!id || !secret) return null;
-  const url = __authUrl(${lit(p.tokenUrl)});
-  const res = http.post(
-    url,
-    'grant_type=client_credentials&client_id=' + encodeURIComponent(id) + '&client_secret=' + encodeURIComponent(secret)${scope},
-    { headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, tags: { name: '__auth' } },
-  );
-  let body = {};
-  try { body = res.json(); } catch (_) { body = {}; }
-  if (res.status >= 200 && res.status < 300 && body && body.access_token) {
-    return { token: body.access_token, expiresIn: Number(body.expires_in) || 0 };
+type OAuth = Extract<AuthProfile, { kind: "oauth2_cc" | "oauth2_password" | "oauth2_refresh" }>;
+
+const OAUTH_KINDS = new Set<string>(["oauth2_cc", "oauth2_password", "oauth2_refresh"]);
+
+const GRANT: Record<OAuth["kind"], string> = {
+  oauth2_cc: "client_credentials",
+  oauth2_password: "password",
+  oauth2_refresh: "refresh_token",
+};
+
+/** Env vars an OAuth2 profile can't work without, and ones it sends only when set. */
+export function oauthEnv(p: OAuth): { required: string[]; optional: string[] } {
+  switch (p.kind) {
+    case "oauth2_cc":
+      return { required: [p.clientIdEnv, p.clientSecretEnv], optional: [] };
+    case "oauth2_password":
+      return {
+        required: [p.usernameEnv, p.passwordEnv],
+        optional: [p.clientIdEnv, p.clientSecretEnv].filter((v): v is string => !!v),
+      };
+    case "oauth2_refresh":
+      return {
+        required: [p.refreshTokenEnv, p.clientIdEnv],
+        optional: p.clientSecretEnv ? [p.clientSecretEnv] : [],
+      };
   }
-  console.warn('loadam: OAuth2 token request to ' + url + ' failed with ' + res.status);
-  return null;
+}
+
+function oauthNote(p: OAuth): string {
+  const env = (vs: string[]) => vs.map((v) => `\`${v}\``).join(", ");
+  const { required, optional } = oauthEnv(p);
+  const extra = optional.length ? ` (${env(optional)} too, if your server wants them)` : "";
+  switch (p.kind) {
+    case "oauth2_cc":
+      return `OAuth2 client credentials ("${p.id}"): each VU fetches a token from ${p.tokenUrl} using ${env(required)}, and fetches a new one before it expires.`;
+    case "oauth2_password":
+      return `OAuth2 password grant ("${p.id}"): each VU swaps ${env(required)}${extra} for a token at ${p.tokenUrl}, and does it again before the token expires. Give each VU its own user with users.csv.`;
+    case "oauth2_refresh":
+      return `OAuth2 refresh token ("${p.id}"): sign in once by hand (browser, PKCE or device flow) and put the refresh token in \`${p.refreshTokenEnv}\`. Each VU swaps it for access tokens at ${p.tokenUrl} using ${env(required.slice(1))}${extra}. If your provider rotates refresh tokens, give each VU its own with users.csv.`;
+  }
+}
+
+function emitOAuthFetcher(p: OAuth): string {
+  const fields: string[] = [`grant_type: ${lit(GRANT[p.kind])}`];
+  if (p.kind === "oauth2_password")
+    fields.push(`username: __env(${lit(p.usernameEnv)})`, `password: __env(${lit(p.passwordEnv)})`);
+  if (p.kind === "oauth2_refresh")
+    // A rotated refresh token replaces the configured one for this VU.
+    fields.push(`refresh_token: __refresh[${lit(p.id)}] || __env(${lit(p.refreshTokenEnv)})`);
+  if (p.scopes?.length) fields.push(`scope: ${lit(p.scopes.join(" "))}`);
+  const client = (v: string | undefined) => (v ? `__env(${lit(v)})` : "''");
+  return `
+// OAuth2 ${GRANT[p.kind]} token for "${p.id}". A relative tokenUrl resolves against BASE_URL.
+function ${oauthFn(p)}() {
+  return __oauthToken(${lit(p.id)}, ${lit(p.tokenUrl)}, { ${fields.join(", ")} }, ${client(p.clientIdEnv)}, ${client(p.clientSecretEnv)}, ${p.clientAuth === "basic"});
 }
 `;
 }
+
+/** The shared token request behind every OAuth2 grant. */
+const OAUTH_RUNTIME = `
+function __oauthToken(id, tokenUrl, form, clientId, clientSecret, basic) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
+  if (clientId && basic) {
+    headers['Authorization'] = 'Basic ' + encoding.b64encode(encodeURIComponent(clientId) + ':' + encodeURIComponent(clientSecret || ''));
+  } else if (clientId) {
+    form.client_id = clientId;
+    if (clientSecret) form.client_secret = clientSecret;
+  }
+  const body = Object.keys(form)
+    .filter(function (k) { return form[k] !== undefined && form[k] !== ''; })
+    .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(form[k]); })
+    .join('&');
+  const url = __authUrl(tokenUrl);
+  const res = http.post(url, body, { headers: headers, tags: { name: '__auth' } });
+  let b = {};
+  try { b = res.json() || {}; } catch (_) { b = {}; }
+  if (res.status >= 200 && res.status < 300 && b.access_token) {
+    if (form.grant_type === 'refresh_token' && b.refresh_token) __refresh[id] = String(b.refresh_token);
+    return { token: String(b.access_token), expiresIn: Number(b.expires_in) || 0 };
+  }
+  if (form.grant_type === 'refresh_token' && b.error === 'invalid_grant') {
+    console.warn('loadam: refresh token was rejected by ' + url + '. If your provider rotates refresh tokens, give each VU its own with users.csv.');
+  } else {
+    console.warn('loadam: OAuth2 token request to ' + url + ' failed with ' + res.status + (b.error ? ' (' + b.error + ')' : ''));
+  }
+  return null;
+}
+`;

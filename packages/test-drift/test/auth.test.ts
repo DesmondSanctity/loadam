@@ -59,6 +59,44 @@ describe("resolveAuth", () => {
     expect(auth.headers.Authorization).toBe("Bearer tok");
   });
 
+  it("uses the password and refresh-token grants, with the client in a Basic header", async () => {
+    const calls: { body: string; auth?: string }[] = [];
+    const fakeFetch = (async (
+      _url: string,
+      init: { body: URLSearchParams; headers: Record<string, string> },
+    ) => {
+      calls.push({ body: String(init.body), auth: init.headers.authorization });
+      return new Response(JSON.stringify({ access_token: "tok" }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await resolveAuth(
+      irWith([
+        { id: "pw", kind: "oauth2_password", tokenUrl: "/t", usernameEnv: "U", passwordEnv: "P" },
+      ]),
+      { U: "ada", P: "secret" },
+      "http://x",
+      fakeFetch,
+    );
+    expect(calls[0]?.body).toBe("grant_type=password&username=ada&password=secret");
+    await resolveAuth(
+      irWith([
+        {
+          id: "rt",
+          kind: "oauth2_refresh",
+          tokenUrl: "/t",
+          refreshTokenEnv: "RT",
+          clientIdEnv: "CID",
+          clientSecretEnv: "CSEC",
+          clientAuth: "basic",
+        },
+      ]),
+      { RT: "r1", CID: "app", CSEC: "s" },
+      "http://x",
+      fakeFetch,
+    );
+    expect(calls[1]?.body).toBe("grant_type=refresh_token&refresh_token=r1");
+    expect(calls[1]?.auth).toBe(`Basic ${Buffer.from("app:s").toString("base64")}`);
+  });
+
   it("reports env vars that are not set", async () => {
     const auth = await resolveAuth(irWith([{ id: "b", kind: "bearer" }]), {}, "http://x");
     expect(auth.missing).toEqual(["API_TOKEN"]);
