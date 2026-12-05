@@ -12,7 +12,7 @@ pnpm -r build
 pnpm -r test
 ```
 
-Requires Node 20+ and pnpm 9.15+. Building the website needs Node 22.23.4+ (Astro 7).
+Requires Node 20.19+ and pnpm 9.15+. Building the website needs Node 22.23.4+ (Astro 7).
 
 ## How the codebase is organised
 

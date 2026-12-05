@@ -62,7 +62,7 @@ export const ServerVariable = z.object({
 export const Server = z.object({
   url: z.string(),
   description: z.string().optional(),
-  variables: z.record(ServerVariable).optional(),
+  variables: z.record(z.string(), ServerVariable).optional(),
 });
 export type Server = z.infer<typeof Server>;
 
@@ -149,6 +149,7 @@ export type Param = z.infer<typeof Param>;
 export const RequestBody = z.object({
   required: z.boolean(),
   contentTypes: z.record(
+    z.string(),
     z.object({
       schema: SchemaRefOrInline,
       examples: z.array(z.unknown()).optional(),
@@ -163,6 +164,7 @@ export const ResponseDef = z.object({
   headers: z.array(Param).optional(),
   contentTypes: z
     .record(
+      z.string(),
       z.object({
         schema: SchemaRefOrInline,
         examples: z.array(z.unknown()).optional(),
@@ -248,8 +250,8 @@ export type ResourceGraph = z.infer<typeof ResourceGraph>;
 export const OperationExample = z.object({
   source: z.enum(["spec", "har", "user"]),
   request: z.object({
-    params: z.record(z.unknown()).optional(),
-    headers: z.record(z.string()).optional(),
+    params: z.record(z.string(), z.unknown()).optional(),
+    headers: z.record(z.string(), z.string()).optional(),
     body: z.unknown().optional(),
   }),
   response: z
@@ -262,8 +264,8 @@ export const OperationExample = z.object({
 export type OperationExample = z.infer<typeof OperationExample>;
 
 export const ExampleSet = z.object({
-  byOperation: z.record(z.array(OperationExample)).default({}),
-  byEntity: z.record(z.array(z.unknown())).default({}),
+  byOperation: z.record(z.string(), z.array(OperationExample)).default({}),
+  byEntity: z.record(z.string(), z.array(z.unknown())).default({}),
 });
 export type ExampleSet = z.infer<typeof ExampleSet>;
 
@@ -338,7 +340,7 @@ export const IR = z.object({
   meta: Meta,
   servers: z.array(Server).default([]),
   auth: z.array(AuthProfile).default([]),
-  schemas: z.record(Schema).default({}),
+  schemas: z.record(z.string(), Schema).default({}),
   operations: z.array(Operation).default([]),
   resources: ResourceGraph.default({ kinds: [], edges: [] }),
   examples: ExampleSet.default({ byOperation: {}, byEntity: {} }),

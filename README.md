@@ -3,7 +3,7 @@
 [![CI](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DesmondSanctity/loadam/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/loadam)](https://www.npmjs.com/package/loadam)
 [![npm downloads](https://img.shields.io/npm/dm/loadam)](https://www.npmjs.com/package/loadam)
-[![Node](https://img.shields.io/badge/node-%E2%89%A520-339933)](#install)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520.19-339933)](#install)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 > Point loadam at an OpenAPI spec. Get back a working **k6 load test**, a **Schemathesis contract suite**, a **drift check** against your live API, and an **MCP server** for agents. OSS, Apache 2.0.
@@ -44,7 +44,7 @@ npm i -D loadam && npx loadam <command>
 ```
 
 Once installed globally, all examples below work as `loadam <command>` (no `npx` prefix).
-Requires Node.js 20+. The generated rigs have their own runtime requirements: **k6** for load tests, **Python 3.10+** for contract tests, **Node.js 20+** for the MCP server.
+Requires Node.js 20.19+ (or 22.13+). The generated rigs have their own runtime requirements: **k6** for load tests, **Python 3.10+** for contract tests, **Node.js 20+** for the MCP server.
 
 ## 30-second quickstart
 
@@ -230,7 +230,7 @@ pnpm bench          # accuracy benchmark (needs k6)
 
 Conventions:
 
-- TypeScript strict + ESM; Node 20+ (the website needs Node 22.23.4+); pnpm 9.15+.
+- TypeScript strict + ESM; Node 20.19+ (the website needs Node 22.23.4+); pnpm 9.15+.
 - Biome for formatting and linting (2-space indent, double quotes). Run `pnpm fix`.
 - Vitest for tests. Every package ships with goldens against the petstore fixture.
 
