@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { constants, access } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { type K6Summary, normalizeSummary } from "@loadam/report";
 
 /**
  * Resolve the `k6` binary on PATH. Returns null if not found.
@@ -96,15 +97,9 @@ export async function digestK6Summary(path: string): Promise<K6SummaryDigest | n
   try {
     const { readFile } = await import("node:fs/promises");
     const text = await readFile(path, "utf8");
-    const data = JSON.parse(text) as {
-      metrics?: Record<
-        string,
-        {
-          thresholds?: Record<string, { ok?: boolean }>;
-          values?: Record<string, number>;
-        }
-      >;
-    };
+    // `k6 run --summary-export` writes the flat legacy shape; normalise it so
+    // thresholds read `{ ok }` and numbers sit under `values`.
+    const data = normalizeSummary(JSON.parse(text) as K6Summary);
     const passed: string[] = [];
     const failed: string[] = [];
     const metrics: Record<string, number> = {};

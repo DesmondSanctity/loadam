@@ -4,6 +4,29 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Load testing gated endpoints.** The k6 rig now handles APIs behind a login:
+  - **Login flows.** loadam finds a login operation in the spec (a public `POST` that takes a user and password and returns a token or sets a cookie). Each VU logs in once, and the login stays out of the measured results. Declare or override it with `auth.login` in `loadam.config.json`; `"login": false` turns detection off. `loadam diff` and the contract suite log in too.
+  - **Token renewal.** Tokens from a login or OAuth2 are fetched again shortly before they expire. The expiry comes from `expires_in`, the JWT `exp` claim, or the cookie's `Max-Age`. A `401` triggers one retry with a new token. Renewals are counted in `loadam_auth_refreshes` and shown in the HTML report.
+  - **One user per VU.** `loadam test --users users.csv` (or `auth.users` in the config) gives each VU its own row of credentials. The file is git-ignored in the rig and never archived.
+  - **Credential check.** k6's `setup()` checks every login and one authenticated `GET` before sending load. If the credentials are rejected, `loadam test` exits with code 2. Skip it with `--no-preflight`.
+  - `loadam test` warns when a fixed `API_TOKEN` is a JWT that expires before the run ends.
+- **Benchmark:** `session` (8-second JWTs from a detected login, a public route), `cookies` (expiring session cookie, no declared scheme) and `tenants` (ten accounts) targets. `tokens` now issues 8-second tokens. Each runs a 20-second load test, and a run with wrong credentials must exit 2. New headline metrics: load-test `401`s, credentials sent to public routes, VUs without their own user, and wrong credentials not stopped.
+
+### Changed
+
+- **Per-operation security in the k6 rig.** Each request sends only the credentials its operation's `security` asks for. Public operations (`security: []`) get none, and schemes that share the `Authorization` header no longer overwrite each other. Specs with no `security` still send every scheme.
+- **IR:** operations gain `securityRequirements` (the spec's requirement sets as written; `[]` means public), responses keep their declared headers, and auth profiles gain a `login` kind. These are additive; the IR stays at version 1.
+- The k6 rig never calls logout operations, and ships a `.gitignore` for `.env` and `users.csv`.
+- **Redesigned HTML report.** It now opens with the verdict and, when a run failed, why: each broken threshold with its measured value and limit, and the endpoints that failed. Below that are the key numbers (each with its threshold), the latency percentiles against the p95 limit (log scale when they span a wide range), and an endpoints table (ten per page) you can filter, search and sort, with each endpoint's pass rate, p95 and status codes, and its checks and response codes one click away. The slowest endpoint is marked. With `--mode both`, a switch flips every number between the smoke and load runs. Drift findings and failed contract tests are listed one per card. The report follows the site's look, works on a phone, has a light/dark switch, and still works offline as one file.
+- **Overall status is stricter.** A broken threshold or a single failed endpoint now marks the run failed (before, a mostly passing run read as "partial"). Endpoints that weren't called show "not run" and don't count.
+
+### Fixed
+
+- **Sessions recorded every k6 threshold as failed.** The CLI read k6's `--summary-export` file as if it were the other summary format, so `meta.json`, `loadam show` and `--json` output listed passing thresholds as failed and had no metrics. The report now trusts the k6 summary over those strings, so older sessions render correctly too.
+- **HTML report showed no k6 numbers for runs started by `loadam test`.** k6's `--summary-export` writes metrics in a flat format the report didn't read, so p95, request counts and error rates were missing. Both formats are read now.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

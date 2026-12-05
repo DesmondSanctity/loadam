@@ -28,31 +28,19 @@ The ID can be a full session ID, any prefix that matches only one session, or `l
 
 ## What's in it
 
-- **Header**: spec title, target URL, command, start time, duration, and an overall status chip. Buttons to download the report or its raw data, or print it.
-- **Summary cards**: p95 latency, request count, request rate, and failure rate for each k6 run.
-- **Endpoint sidebar**: every operation in the spec with a colored status dot, its p95, and a bar of status codes (1xx to 5xx).
-- **Filters**: All, Failed, Flaky, Passed. These are plain CSS and work without JavaScript.
-- **Thresholds**: which passed and which failed. Long lists collapse behind `+N more`.
-- **Drift findings**: the drift report as written, for `loadam diff` runs.
-- **Contract failures**: each failing test with Schemathesis' output, for `loadam contract --run` runs. The status chip shows how many tests passed.
-- **Run details**: session ID, spec path, spec SHA-256, IR digest, env var names, and the flags used (secret-looking ones redacted).
-- **Footer**: the loadam version and a link to the repo.
+- **Verdict**: passed, flaky or failed, one sentence about the run, and why it failed when it did.
+- **Key numbers**: requests, throughput, p95, failed requests and checks, each with its threshold when there is one.
+- **Latency**: the percentiles as bars with the p95 limit marked.
+- **Endpoints**: a table, ten per page, that you can filter, search and sort, with each endpoint's result, p95 and status codes. Select a row for its checks and response codes.
+- **Drift findings** for `loadam diff` runs and **failed contract tests** for `loadam contract --run` runs.
+- **Run details**: session ID, spec, IR digest, flags and env var names.
 
-See [HTML report](/docs/concepts/html-report) for how to read each part.
-
-## Overall status
-
-| Status    | Pass rate    | Chip color                        |
-| --------- | ------------ | --------------------------------- |
-| `passed`  | ≥ 99%        | Green                             |
-| `flaky`   | 95% to 99%   | Amber                             |
-| `failed`  | < 95%        | Red                               |
+It works on a phone, follows your light or dark setting, and can be printed. See [HTML report](/docs/concepts/html-report) for how to read each part and how the status is worked out.
 
 ## No external requests
 
 - No `<script src>` pointing at another host.
 - No `<link>` to external stylesheets or fonts.
-- Charts are inline SVG.
 - The run data is embedded as `<script type="application/json" id="loadam-data">`, so other tools can read it straight from the file.
 
 A test in [`packages/report`](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/test) checks this on every build.
@@ -71,7 +59,7 @@ const html = renderReport({
 });
 ```
 
-`renderReport` is a pure function. It does no file or network I/O, it just returns the HTML string. It also accepts `operations` (from `ir.json`) to fill the endpoint sidebar. See [packages/report/src](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/src).
+`renderReport` is a pure function. It does no file or network I/O, it just returns the HTML string. It also accepts `operations` (from `ir.json`) to fill the endpoints table. See [packages/report/src](https://github.com/DesmondSanctity/loadam/tree/main/packages/report/src).
 
 ## Related
 

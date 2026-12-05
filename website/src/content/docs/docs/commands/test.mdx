@@ -30,7 +30,9 @@ loadam test ./openapi.yaml
 | `--fixture-size <n>`   | `10`              | How many sample values to pre-generate for each fixture slot.                                |
 | `--seed <n>`           | `1`               | Seed for fixture generation. The same seed gives the same fixtures.                          |
 | `--no-interactive`     | off               | Never prompt. This also happens on its own when `CI` is set or there's no TTY.               |
-| `--config <path>`      | auto              | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it). |
+| `--config <path>`      | auto              | A `loadam.config.json` with corrections to the [resource graph](/docs/concepts/resource-graph#correct-it), or a [login](/docs/guides/gated-endpoints#declare-it-yourself). |
+| `--users <csv>`        | none              | One user per virtual user: a CSV whose header row names env vars. See [gated endpoints](/docs/guides/gated-endpoints#one-user-per-virtual-user). |
+| `--no-preflight`       | off               | Skip the credential check k6 runs before sending load.                                       |
 | `--json`               | off               | Print a single JSON summary to stdout. Implies no prompts. k6's own output goes to stderr.   |
 
 The `BASE_URL` environment variable still overrides the baked-in URL when k6 runs.
@@ -66,7 +68,7 @@ The generated scripts record two extra k6 metrics, tagged with `name` (the opera
 - `loadam_op_latency`: a Trend of response time for each operation. The report uses it for per-endpoint p95.
 - `loadam_op_status`: a Counter of status-code buckets for each operation.
 
-The [HTML report](/docs/concepts/html-report) uses these to build its endpoint sidebar.
+The [HTML report](/docs/concepts/html-report) uses these for the p95 and status-code columns of its endpoints table.
 
 ## Exit codes
 
@@ -74,6 +76,7 @@ The [HTML report](/docs/concepts/html-report) uses these to build its endpoint s
 | ---- | --------------------------------------------------------------------------------------------- |
 | 0    | Success. Also returned for `--mode skip`, and when k6 isn't installed (the run is skipped with a message). |
 | 1    | k6 reported failing thresholds, or loadam hit an error (bad spec, invalid `--mode`, and so on). |
+| 2    | The credential check failed before any load was sent: a login failed, or an authenticated request got `401`. |
 
 ## Related
 
