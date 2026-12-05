@@ -174,9 +174,9 @@ export const targets = [
     },
     env: {
       OAUTH_USERNAME: "cy@example.com",
-      OAUTH_PASSWORD: "pw-cy",
+      OAUTH_PASSWORD: "pw-cy", // ggignore: fake credentials for the in-process mock API
       OAUTH_CLIENT_ID: "bench-app",
-    }, // ggignore: fake credentials for the in-process mock API
+    },
     badEnv: { OAUTH_PASSWORD: "wrong" }, // ggignore: fake credentials for the in-process mock API
     resources: [
       {
@@ -207,10 +207,10 @@ export const targets = [
     },
     // diff and the contract suite use the first user's token; k6 VUs use the CSV.
     env: {
-      OAUTH_REFRESH_TOKEN: "rt-seed-1",
+      OAUTH_REFRESH_TOKEN: "rt-seed-1", // ggignore: fake credentials for the in-process mock API
       OAUTH_CLIENT_ID: "bench-app",
-      OAUTH_CLIENT_SECRET: "bench-secret",
-    }, // ggignore: fake credentials for the in-process mock API
+      OAUTH_CLIENT_SECRET: "bench-secret", // ggignore: fake credentials for the in-process mock API
+    },
     users: `OAUTH_REFRESH_TOKEN\n${Array.from({ length: 10 }, (_, i) => `rt-seed-${i + 1}`).join("\n")}\n`,
     badEnv: { OAUTH_REFRESH_TOKEN: "rt-revoked" },
     resources: [
