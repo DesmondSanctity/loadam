@@ -4,6 +4,8 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
 ### Added
 
 - **OAuth2 with a user.** OAuth2 schemes that need a user now work in the k6 rig, the contract suite and `loadam diff`. Before, only client credentials did, and any other flow got no auth at all.
