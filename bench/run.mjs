@@ -15,7 +15,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSpec, normalize, operations, startServer } from "./lib/api.mjs";
-import { benchCerts } from "./lib/tls.mjs";
+import { KEY_PASS, benchCerts } from "./lib/tls.mjs";
 import { targets } from "./targets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,13 +71,29 @@ function tlsOf(t) {
   if (t.auth?.scheme !== "mtls")
     return { cli: [], noCertCli: [], k6Env: {}, k6Args: [], nodeEnv: {} };
   const c = benchCerts();
+  // encryptedKey: the PKCS#8-encrypted copy, with its passphrase in TLS_KEY_PASS.
+  const key = t.auth.encryptedKey ? c.clientKeyEncrypted : c.clientKey;
+  const pass = t.auth.encryptedKey ? { TLS_KEY_PASS: KEY_PASS } : {};
   return {
     // --insecure: k6 can't be told to trust the bench CA.
-    cli: ["--cert", c.clientCert, "--key", c.clientKey, "--insecure"],
+    cli: [
+      "--cert",
+      c.clientCert,
+      "--key",
+      key,
+      ...(t.auth.encryptedKey ? ["--key-pass-env", "TLS_KEY_PASS"] : []),
+      "--insecure",
+    ],
     noCertCli: ["--insecure"],
-    k6Env: { LOADAM_TLS_CERT: c.clientCert, LOADAM_TLS_KEY: c.clientKey },
+    cliEnv: pass,
+    // Running k6 by hand needs a key in a format k6 reads (loadam test converts it itself).
+    k6Env: {
+      LOADAM_TLS_CERT: c.clientCert,
+      LOADAM_TLS_KEY: t.auth.encryptedKey ? c.clientKeyLegacy : key,
+      ...(t.auth.encryptedKey ? { LOADAM_TLS_KEY_PASS: KEY_PASS } : {}),
+    },
     k6Args: ["--insecure-skip-tls-verify"],
-    nodeEnv: { NODE_EXTRA_CA_CERTS: c.ca },
+    nodeEnv: { NODE_EXTRA_CA_CERTS: c.ca, ...pass },
   };
 }
 
@@ -110,7 +126,7 @@ async function scoreSmoke(t, specPath, work) {
         ...usersArgs,
         ...tlsOf(t).cli,
       ],
-      { cwd: work },
+      { cwd: work, env: tlsOf(t).cliEnv ?? {} },
     );
     if (gen.code !== 0) return { error: `loadam test failed: ${gen.stderr.slice(0, 500)}` };
     const k6 = await run("k6", ["run", "--quiet", "--no-summary", ...tlsOf(t).k6Args, "smoke.js"], {

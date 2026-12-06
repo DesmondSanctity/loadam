@@ -299,7 +299,10 @@ export function buildSpec(t) {
       },
     };
     paths["/auth/logout"] = {
-      post: { operationId: "logout", responses: { 204: { description: "Logged out" } } },
+      post: {
+        operationId: "logout",
+        responses: { 204: { description: "Logged out" }, 401: { description: "Not logged in" } },
+      },
     };
   } else if (t.auth?.scheme === "mtls") {
     // OpenAPI 3.1 only: the spec below says 3.1.0 for this target.
@@ -309,16 +312,23 @@ export function buildSpec(t) {
   } else if (t.auth?.scheme === "oauth2") {
     // Relative, as many specs write it: resolved against the server URL.
     const flow = t.auth.flow ?? "clientCredentials";
-    securitySchemes.oauth = {
-      type: "oauth2",
-      flows: {
-        [flow]: {
-          ...(flow === "authorizationCode" ? { authorizationUrl: "/oauth/authorize" } : {}),
-          tokenUrl: "/oauth/token",
-          scopes: {},
+    // openIdConnect names no token URL: loadam needs auth.oauth2 in the config for it.
+    if (t.auth.openIdConnect)
+      securitySchemes.oauth = {
+        type: "openIdConnect",
+        openIdConnectUrl: "/.well-known/openid-configuration",
+      };
+    else
+      securitySchemes.oauth = {
+        type: "oauth2",
+        flows: {
+          [flow]: {
+            ...(flow === "authorizationCode" ? { authorizationUrl: "/oauth/authorize" } : {}),
+            tokenUrl: "/oauth/token",
+            scopes: {},
+          },
         },
-      },
-    };
+      };
   }
   const spec = {
     openapi: t.auth?.scheme === "mtls" ? "3.1.0" : "3.0.3",
@@ -583,6 +593,9 @@ export async function startServer(t, { minSeed = 0 } = {}) {
           authorizationCode: "refresh_token",
         }[a.flow ?? "clientCredentials"];
         if (grant !== want) return send(400, { error: "unsupported_grant_type" });
+        // clientAuth "basic": the client must authenticate with HTTP Basic, never in the body.
+        if (a.basicClientAuth && (!basic || form.has("client_secret")))
+          return send(401, { error: "invalid_client" });
         // A public client (no clientSecret configured) only has to name itself.
         if (id !== a.clientId || (a.clientSecret !== undefined && secret !== a.clientSecret))
           return send(401, { error: "invalid_client" });
@@ -645,9 +658,14 @@ export async function startServer(t, { minSeed = 0 } = {}) {
       if (t.auth?.scheme === "login" && req.method === "POST" && url.pathname === "/auth/logout") {
         entry.op = "__logout";
         const s = sessionOf(req);
-        if (s) for (const [k, v] of tokens) if (v === s) tokens.delete(k);
+        // Logging out needs a session, like any other gated call.
+        if (!s) return send(401, { error: "unauthorized" });
+        for (const [k, v] of tokens) if (v === s) tokens.delete(k);
         return send(204);
       }
+      // Other methods on the login routes: 405, like real routers.
+      if (t.auth?.scheme === "login" && /^\/auth\/log(in|out)$/.test(url.pathname))
+        return send(405, { error: "method not allowed" }, { allow: "POST" });
 
       if (!match) {
         // Known path, undeclared method → 405 with Allow, like real routers.

@@ -10,6 +10,9 @@ import { join } from "node:path";
 
 let cached;
 
+/** Passphrase of the bench's encrypted copy of the client key. */
+export const KEY_PASS = "bench-key-pass"; // ggignore: throwaway key made at bench start
+
 /** Paths (and contents) of the bench CA, server and client certificates. */
 export function benchCerts() {
   if (cached) return cached;
@@ -29,6 +32,11 @@ export function benchCerts() {
     "2",
     "-subj",
     "/CN=loadam bench CA",
+    // Python 3.13 verifies strictly: a CA needs these extensions.
+    "-addext",
+    "basicConstraints=critical,CA:TRUE",
+    "-addext",
+    "keyUsage=critical,keyCertSign,cRLSign",
   );
   const leaf = (name, cn, ext) => {
     ssl(
@@ -62,8 +70,35 @@ export function benchCerts() {
       `${name}.ext`,
     );
   };
-  leaf("server", "127.0.0.1", "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
-  leaf("client", "loadam bench client", "extendedKeyUsage=clientAuth\n");
+  const ids =
+    "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\nkeyUsage=critical,digitalSignature,keyEncipherment\n";
+  leaf("server", "127.0.0.1", `subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n${ids}`);
+  leaf("client", "loadam bench client", `extendedKeyUsage=clientAuth\n${ids}`);
+  // The same client key, encrypted as PKCS#8 (what OpenSSL 3 writes by default).
+  ssl(
+    "pkcs8",
+    "-topk8",
+    "-in",
+    "client.key",
+    "-v2",
+    "aes-256-cbc",
+    "-passout",
+    `pass:${KEY_PASS}`,
+    "-out",
+    "client.enc.key",
+  );
+  // And in the older encrypted PEM format, the only encrypted key k6 itself reads.
+  ssl(
+    "rsa",
+    "-in",
+    "client.key",
+    "-aes256",
+    "-traditional",
+    "-passout",
+    `pass:${KEY_PASS}`,
+    "-out",
+    "client.legacy.key",
+  );
   const p = (f) => join(dir, f);
   cached = {
     dir,
@@ -72,6 +107,8 @@ export function benchCerts() {
     serverKey: p("server.key"),
     clientCert: p("client.pem"),
     clientKey: p("client.key"),
+    clientKeyEncrypted: p("client.enc.key"),
+    clientKeyLegacy: p("client.legacy.key"),
     read: (f) => readFileSync(f),
   };
   return cached;

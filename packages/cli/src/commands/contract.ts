@@ -6,7 +6,7 @@ import { compileContract } from "@loadam/test-contract";
 import type { Command } from "commander";
 import { createSession } from "../session/index.js";
 import { CONFIG_OPTION_HELP, applyUserConfig } from "../util/config.js";
-import { UsageError, withFriendlyErrors } from "../util/errors.js";
+import { withFriendlyErrors } from "../util/errors.js";
 import { makeOutput } from "../util/output.js";
 import { checkPython, readJunit, runPytest } from "../util/pytest.js";
 import { resolveTarget } from "../util/target.js";
@@ -60,11 +60,8 @@ export async function runContract(spec: string, opts: ContractOptions): Promise<
   inferResourceGraph(ir);
   const loaded = await applyUserConfig(ir, specPath, opts.config);
   parseIR(ir);
-  const clientCert = await resolveClientCert(opts, loaded);
-  if (clientCert?.keyPassEnv)
-    throw new UsageError(
-      "contract: Python's requests can't open an encrypted key. Decrypt it first (openssl pkey -in key.pem -out plain.pem) and pass that with --key.",
-    );
+  // Python's requests can't open an encrypted key: refuse one up front.
+  const clientCert = await resolveClientCert(opts, loaded, { encryptedKeys: false });
   const certWarning = missingCertWarning(ir, clientCert);
   if (certWarning) out.warn(certWarning);
 

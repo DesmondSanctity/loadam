@@ -78,8 +78,12 @@ Generates the Schemathesis suite with `loadam contract` and runs it with
 pytest against the reference APIs. Needs a Python with `schemathesis>=4,<5`,
 `pytest` and `python-dotenv`; without one it skips (exit 0).
 
-- **Clean APIs** (`petstore`, `accounts`, `blog`, `orders`, `vault`, `tokens`)
-  behave exactly as their spec says, so every finding is a false positive.
+- **Clean APIs** (`petstore`, `accounts`, `blog`, `orders`, `vault`, and the
+  auth targets `tokens`, `password`, `refresh`, `oidc`, `mtls`, `session`,
+  `cookies`) behave exactly as their spec says, so every finding is a false
+  positive. A test that crashes without a check code (a TLS or connection
+  error) counts as an `error` finding, so a run that never authenticated can't
+  pass as clean.
 - **Planted bugs**, each tied to the Schemathesis check that should report it:
 
   | Bug                                         | Check | API       |

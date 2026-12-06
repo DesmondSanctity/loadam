@@ -1,5 +1,5 @@
 {
-  "createdAt": "2026-12-05T19:41:05.914Z",
+  "createdAt": "2026-12-05T21:49:46.098Z",
   "totals": {
     "smokeSuccessPct": 100,
     "fakeIdPct": 0,
@@ -652,7 +652,7 @@
         }
       },
       "load": {
-        "requests": 674326,
+        "requests": 646096,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -737,7 +737,7 @@
         }
       },
       "load": {
-        "requests": 672351,
+        "requests": 642306,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -822,11 +822,96 @@
         }
       },
       "load": {
-        "requests": 620901,
+        "requests": 566721,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
         "users": 4,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "oidc",
+      "tests": "An openIdConnect scheme (no token URL in the spec) whose token endpoint only accepts the client in an HTTP Basic header. loadam must take the token URL, grant and client auth from auth.oauth2 in loadam.config.json.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 8,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /reports": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /reports": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /reports/{reportId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /reports/{reportId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /reports/{reportId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 640271,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 13,
+        "users": 0,
         "userPoolMisses": 0
       },
       "badCreds": {
@@ -907,7 +992,92 @@
         }
       },
       "load": {
-        "requests": 654096,
+        "requests": 615561,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 0,
+        "users": 0,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "mtlskey",
+      "tests": "The mTLS API again, with the client key encrypted (PKCS#8, as OpenSSL 3 writes it) and its passphrase in an env var named by --key-pass-env.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /sensors": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /sensors": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /sensors/{sensorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /sensors/{sensorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /sensors/{sensorId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 607076,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 0,
@@ -992,7 +1162,7 @@
         }
       },
       "load": {
-        "requests": 547040,
+        "requests": 566265,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -1077,7 +1247,7 @@
         }
       },
       "load": {
-        "requests": 506906,
+        "requests": 521791,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -1162,7 +1332,7 @@
         }
       },
       "load": {
-        "requests": 462131,
+        "requests": 493561,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 5,

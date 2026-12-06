@@ -149,7 +149,7 @@ export const targets = [
     env: { OAUTH_CLIENT_ID: "bench-client", OAUTH_CLIENT_SECRET: "bench-secret" },
     // Tokens last 8s: a load run only stays free of 401s if loadam fetches new ones.
     load: true,
-    badEnv: { OAUTH_CLIENT_SECRET: "wrong" },
+    badEnv: { OAUTH_CLIENT_SECRET: "wrong" }, // ggignore: deliberately wrong fake secret
     resources: [
       {
         name: "invoice",
@@ -222,6 +222,36 @@ export const targets = [
     ],
   },
   {
+    name: "oidc",
+    title: "OpenID Connect",
+    tests:
+      "An openIdConnect scheme (no token URL in the spec) whose token endpoint only accepts the client in an HTTP Basic header. loadam must take the token URL, grant and client auth from auth.oauth2 in loadam.config.json.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "oauth2",
+      openIdConnect: true,
+      basicClientAuth: true,
+      clientId: "bench-oidc",
+      clientSecret: "oidc-secret", // ggignore: fake secret for the in-process mock API
+      ttl: 8,
+    },
+    config: {
+      auth: {
+        oauth2: { grant: "client_credentials", tokenUrl: "/oauth/token", clientAuth: "basic" },
+      },
+    },
+    env: { OAUTH_CLIENT_ID: "bench-oidc", OAUTH_CLIENT_SECRET: "oidc-secret" }, // ggignore: fake credentials for the in-process mock API
+    badEnv: { OAUTH_CLIENT_SECRET: "wrong" }, // ggignore: deliberately wrong fake secret
+    resources: [
+      {
+        name: "report",
+        collection: "reports",
+        fields: { title: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
     name: "mtls",
     title: "Client certificate",
     tests:
@@ -233,6 +263,22 @@ export const targets = [
       {
         name: "device",
         collection: "devices",
+        fields: { serial: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
+    name: "mtlskey",
+    title: "Encrypted client key",
+    tests:
+      "The mTLS API again, with the client key encrypted (PKCS#8, as OpenSSL 3 writes it) and its passphrase in an env var named by --key-pass-env.",
+    smoke: true,
+    load: true,
+    auth: { scheme: "mtls", encryptedKey: true },
+    resources: [
+      {
+        name: "sensor",
+        collection: "sensors",
         fields: { serial: { type: "string", required: true } },
       },
     ],

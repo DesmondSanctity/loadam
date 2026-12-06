@@ -1,5 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { createPrivateKey } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type { IR } from "@loadam/core";
 import type { LoadedConfig } from "./config.js";
 import { UsageError } from "./errors.js";
@@ -33,6 +35,7 @@ export const TLS_FLAG_HELP = {
 export async function resolveClientCert(
   flags: TlsFlags,
   loaded: LoadedConfig | null,
+  opts: { encryptedKeys?: boolean } = {},
 ): Promise<ClientCert | undefined> {
   const fromFlags = flags.cert !== undefined || flags.key !== undefined;
   const cfg = loaded?.config.tls;
@@ -58,7 +61,58 @@ export async function resolveClientCert(
   await checkPem(out.key, /-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key");
   if (keyPassEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyPassEnv))
     throw new UsageError(`--key-pass-env: "${keyPassEnv}" is not an env var name`);
+  if (opts.encryptedKeys === false && (await isEncryptedKey(out.key)))
+    throw new UsageError(
+      `${out.key} is encrypted, and the contract suite (Python's requests) can't open encrypted keys. Decrypt a copy first: openssl pkey -in ${out.key} -out plain.key`,
+    );
+  if (keyPassEnv === undefined && (await isEncryptedKey(out.key)))
+    throw new UsageError(
+      `${out.key} is encrypted: put its passphrase in an env var and name it with --key-pass-env`,
+    );
   return out;
+}
+
+const ENCRYPTED = /-----BEGIN ENCRYPTED PRIVATE KEY-----|Proc-Type:\s*4,\s*ENCRYPTED/;
+
+/** True when a PEM key file is encrypted (PKCS#8 or the older OpenSSL format). */
+export async function isEncryptedKey(path: string): Promise<boolean> {
+  return ENCRYPTED.test(await readFile(path, "utf8"));
+}
+
+/**
+ * The key file to hand k6. k6 can't read encrypted PKCS#8 keys (what OpenSSL 3
+ * writes), only the older encrypted PEM format, so such a key is re-encrypted
+ * with the same passphrase into a temporary 0600 file. It's never written to
+ * disk unencrypted. Call `cleanup` when k6 is done.
+ */
+export async function keyForK6(
+  c: ClientCert,
+  passphrase: string | undefined,
+): Promise<{ key: string; cleanup: () => Promise<void> }> {
+  const text = await readFile(c.key, "utf8");
+  if (!/-----BEGIN ENCRYPTED PRIVATE KEY-----/.test(text))
+    return { key: c.key, cleanup: async () => undefined };
+  if (!passphrase)
+    throw new UsageError(
+      `${c.key} is encrypted, but ${c.keyPassEnv ? `$${c.keyPassEnv} is not set` : "no passphrase was given (--key-pass-env)"}`,
+    );
+  let key: ReturnType<typeof createPrivateKey>;
+  try {
+    key = createPrivateKey({ key: text, format: "pem", passphrase });
+  } catch {
+    throw new UsageError(`Cannot decrypt ${c.key}: check the passphrase in $${c.keyPassEnv}`);
+  }
+  const type =
+    key.asymmetricKeyType === "rsa" ? "pkcs1" : key.asymmetricKeyType === "ec" ? "sec1" : null;
+  if (!type)
+    throw new UsageError(
+      `k6 can't read an encrypted ${key.asymmetricKeyType} key. Use an RSA or EC key, or an unencrypted one.`,
+    );
+  const pem = key.export({ type, format: "pem", cipher: "aes-256-cbc", passphrase });
+  const dir = await mkdtemp(join(tmpdir(), "loadam-key-"));
+  const path = join(dir, "client.key");
+  await writeFile(path, pem, { mode: 0o600 });
+  return { key: path, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
 async function checkPem(path: string, marker: RegExp, what: string): Promise<void> {
