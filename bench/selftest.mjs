@@ -4,6 +4,7 @@
 // drift must actually be observable. If this fails, the benchmark is wrong,
 // not loadam.
 
+import { signHmac, signSigV4 } from "../packages/test-drift/dist/index.js";
 import { buildSpec, normalize, operations, startServer } from "./lib/api.mjs";
 import { tlsFetch } from "./lib/tls.mjs";
 import { targets } from "./targets.mjs";
@@ -64,6 +65,29 @@ async function authHeaders(t, url) {
   return {};
 }
 
+/** Sign a request the way the target's API expects (HMAC or SigV4). */
+function sign(t, req) {
+  const a = t.auth;
+  if (a?.scheme === "hmac") {
+    const c = t.config.auth.signing;
+    signHmac(
+      { id: "signing", kind: "hmac", algorithm: "sha256", ...c },
+      { secret: a.secret, keyId: a.keyId },
+      req,
+    );
+  } else if (a?.scheme === "sigv4") {
+    signSigV4(
+      { id: "sigv4", kind: "sigv4", region: a.region, service: "execute-api" },
+      {
+        accessKeyId: a.accessKeyId,
+        secretAccessKey: a.secretAccessKey,
+        sessionToken: a.sessionToken,
+      },
+      req,
+    );
+  }
+}
+
 async function idealRun(t, url) {
   const ids = {};
   const auth = await authHeaders(t, url);
@@ -76,16 +100,20 @@ async function idealRun(t, url) {
     });
   const get = t.auth?.scheme === "mtls" ? tlsFetch : fetch;
   const send = async (method, path, body, contentType = "application/json") => {
-    const r = await get(url + path, {
+    const payload =
+      body === undefined
+        ? undefined
+        : contentType === "application/json"
+          ? JSON.stringify(body)
+          : body;
+    const req = {
       method,
+      url: url + path,
+      body: typeof payload === "string" ? payload : undefined,
       headers: { ...auth, ...(body !== undefined ? { "content-type": contentType } : {}) },
-      body:
-        body === undefined
-          ? undefined
-          : contentType === "application/json"
-            ? JSON.stringify(body)
-            : body,
-    });
+    };
+    sign(t, req);
+    const r = await get(req.url, { method, headers: req.headers, body: payload });
     const text = await r.text();
     const isJson = (r.headers.get("content-type") ?? "").includes("json");
     return {

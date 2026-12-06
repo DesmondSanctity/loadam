@@ -245,6 +245,10 @@ def _ssl_context():
     (p) => p.kind === "oauth2_cc" || p.kind === "oauth2_password" || p.kind === "oauth2_refresh",
   );
   const usesLogin = relevant.some((p) => p.kind === "login");
+  const signers = relevant.filter(
+    (p): p is Extract<AuthProfile, { kind: "hmac" | "sigv4" }> =>
+      p.kind === "hmac" || p.kind === "sigv4",
+  );
   const lines: string[] = [
     "def _credentials() -> dict:",
     '    """Headers / query / cookies from env vars, per the spec\'s security schemes."""',
@@ -461,12 +465,30 @@ def _login_call(method: str, path: str, body: dict, token_path, form: bool):
         return None
 `
     : "";
+  const signing = signers.length > 0 ? emitPySigners(signers) : "";
   const imports = [
     relevant.some((p) => p.kind === "basic") || usesLogin || usesOAuth ? "import base64" : "",
     usesLogin ? "import re" : "",
     usesLogin || usesOAuth ? "import time" : "",
     usesOAuth || usesLogin
       ? `import json\nimport urllib.request\nfrom urllib.parse import urlencode${usesOAuth ? ", quote, urljoin" : ""}`
+      : "",
+    signers.length > 0
+      ? [
+          ...(relevant.some((p) => p.kind === "basic") || usesLogin || usesOAuth
+            ? []
+            : ["import base64"]),
+          "import hashlib",
+          "import hmac",
+          ...(usesOAuth || usesLogin ? [] : ["import json"]),
+          ...(usesLogin ? [] : ["import re"]),
+          "import secrets",
+          ...(usesLogin || usesOAuth ? [] : ["import time"]),
+          "from datetime import datetime, timezone",
+          `from urllib.parse import ${usesOAuth ? "" : "quote, "}unquote_plus, urlsplit`,
+          "",
+          "import requests",
+        ].join("\n")
       : "",
   ]
     .filter(Boolean)
@@ -475,7 +497,7 @@ def _login_call(method: str, path: str, body: dict, token_path, form: bool):
   return `${head}${imports ? `${imports}\n` : ""}
 
 ${lines.join("\n")}
-${oauth}${login}
+${oauth}${login}${signing}
 
 @schemathesis.auth(${usesLogin ? "refresh_interval=None" : ""})
 class LoadamAuth:
@@ -490,6 +512,187 @@ class LoadamAuth:
                 current = getattr(case, bucket) or {}
                 current.update(data[bucket])
                 setattr(case, bucket, current)
+`;
+}
+
+/**
+ * Request signing (HMAC, SigV4) in Python. A requests auth object signs the
+ * prepared request, so the signature covers the exact URL and body bytes sent.
+ * A before_call hook hands it to every call, in pytest and in the stateful CLI
+ * run, except cases whose headers Schemathesis made invalid on purpose. Schemathesis sends its no-credentials probes without it, so the
+ * ignored_auth check still sees whether the API enforces the signature.
+ * Kept in step with the Node signers in @loadam/test-drift by the bench.
+ */
+function emitPySigners(signers: Extract<AuthProfile, { kind: "hmac" | "sigv4" }>[]): string {
+  const env = (name: string) => `os.getenv(${JSON.stringify(name)})`;
+  // Headers the signers write, lower-cased: cases that test one of these are left unsigned.
+  const written = new Set<string>();
+  for (const p of signers) {
+    if (p.kind === "hmac") for (const h of Object.keys(p.headers)) written.add(h.toLowerCase());
+    else
+      for (const h of [
+        "authorization",
+        "x-amz-date",
+        "x-amz-security-token",
+        "x-amz-content-sha256",
+      ])
+        written.add(h);
+  }
+  const calls = signers.map((p) => {
+    if (p.kind === "hmac") {
+      const cfg = JSON.stringify({
+        algorithm: p.algorithm,
+        secretEncoding: p.secretEncoding,
+        signatureEncoding: p.signatureEncoding,
+        stringToSign: p.stringToSign,
+        headers: p.headers,
+      });
+      const cond = [p.secretEnv, ...(p.keyIdEnv ? [p.keyIdEnv] : [])].map(env).join(" and ");
+      return `        if ${cond}:\n            _hmac_sign(r, json.loads(${JSON.stringify(cfg)}), ${env(p.secretEnv)}, ${p.keyIdEnv ? env(p.keyIdEnv) : '""'})`;
+    }
+    return `        if ${env(p.accessKeyIdEnv)} and ${env(p.secretAccessKeyEnv)}:\n            _sigv4_sign(r, ${JSON.stringify(p.region)}, ${JSON.stringify(p.service)}, ${env(p.accessKeyIdEnv)}, ${env(p.secretAccessKeyEnv)}, ${env(p.sessionTokenEnv)})`;
+  });
+  return `
+
+# ─── request signing ───────────────────────────────────────────────────────
+
+
+def _body_bytes(body) -> bytes:
+    if body is None:
+        return b""
+    if isinstance(body, str):
+        return body.encode()
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    return b""  # a streamed body can't be hashed up front
+
+
+def _sign_values(r, key_id: str) -> dict:
+    u = urlsplit(r.url)
+    ms = int(time.time() * 1000)
+    body = _body_bytes(r.body)
+    path = u.path or "/"
+    return {
+        "method": r.method.upper(),
+        "path": path + ("?" + u.query if u.query else ""),
+        "pathOnly": path,
+        "query": u.query,
+        "host": u.netloc.lower(),
+        # surrogateescape round-trips any bytes, so the signed bytes are the sent bytes
+        "body": body.decode("utf-8", "surrogateescape"),
+        "bodySha256": hashlib.sha256(body).hexdigest(),
+        "bodySha256Base64": base64.b64encode(hashlib.sha256(body).digest()).decode(),
+        "timestamp": str(ms // 1000),
+        "timestampMs": str(ms),
+        "date": datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "nonce": secrets.token_hex(16),
+        "keyId": key_id or "",
+    }
+
+
+def _fill(template: str, values: dict) -> str:
+    return re.sub(r"\\{([^{}]*)\\}", lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+def _hmac_sign(r, cfg: dict, secret: str, key_id: str) -> None:
+    """The API's own HMAC recipe: cfg holds the template and the headers to set."""
+    values = _sign_values(r, key_id)
+    enc = cfg["secretEncoding"]
+    key = base64.b64decode(secret) if enc == "base64" else bytes.fromhex(secret) if enc == "hex" else secret.encode()
+    message = _fill(cfg["stringToSign"], values).encode("utf-8", "surrogateescape")
+    digest = hmac.new(key, message, getattr(hashlib, cfg["algorithm"])).digest()
+    values["signature"] = digest.hex() if cfg["signatureEncoding"] == "hex" else base64.b64encode(digest).decode()
+    for name, template in cfg["headers"].items():
+        r.headers[name] = _fill(template, values)
+
+
+def _rfc3986(s: str) -> str:
+    return quote(s, safe="-_.~")
+
+
+def _sigv4_sign(r, region: str, service: str, access_key_id: str, secret_access_key: str, session_token) -> None:
+    """AWS Signature Version 4."""
+    u = urlsplit(r.url)
+    amz_date = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    day = amz_date[:8]
+    payload_hash = hashlib.sha256(_body_bytes(r.body)).hexdigest()
+    r.headers["X-Amz-Date"] = amz_date
+    if session_token:
+        r.headers["X-Amz-Security-Token"] = session_token
+    if service == "s3":
+        r.headers["X-Amz-Content-Sha256"] = payload_hash
+    # The path is already percent-encoded once; every service but S3 wants it encoded again.
+    path = u.path or "/"
+    canonical_path = path if service == "s3" else "/".join(_rfc3986(seg) for seg in path.split("/"))
+    pairs = []
+    for pair in filter(None, u.query.split("&")):
+        k, _, v = pair.partition("=")
+        pairs.append((_rfc3986(unquote_plus(k)), _rfc3986(unquote_plus(v))))
+    canonical_query = "&".join(k + "=" + v for k, v in sorted(pairs))
+    # Host, the x-amz-* headers, and Content-Type when there is one.
+    signed = {"host": u.netloc.lower()}
+    for name, value in r.headers.items():
+        n = name.lower()
+        if n.startswith("x-amz-") or n == "content-type":
+            signed[n] = " ".join(str(value).split())
+    names = sorted(signed)
+    signed_headers = ";".join(names)
+    canonical_request = "\\n".join(
+        [r.method.upper(), canonical_path, canonical_query, "".join(n + ":" + signed[n] + "\\n" for n in names), signed_headers, payload_hash]
+    )
+    scope = f"{day}/{region}/{service}/aws4_request"
+    string_to_sign = "\\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canonical_request.encode()).hexdigest()])
+    key = ("AWS4" + secret_access_key).encode()
+    for part in (day, region, service, "aws4_request"):
+        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+    signature = hmac.new(key, string_to_sign.encode(), hashlib.sha256).hexdigest()
+    r.headers["Authorization"] = (
+        f"AWS4-HMAC-SHA256 Credential={access_key_id}/{scope}, SignedHeaders={signed_headers}, Signature={signature}"
+    )
+
+
+class _Signer(requests.auth.AuthBase):
+    """Signs the prepared request: its final URL, headers and body bytes."""
+
+    def __call__(self, r):
+${calls.join("\n")}
+        return r
+
+
+SIGNER = _Signer()
+
+
+_SIGNED_HEADERS = {${[...written]
+    .sort()
+    .map((h) => JSON.stringify(h))
+    .join(", ")}}
+
+
+def _value(x):
+    return getattr(x, "value", x)
+
+
+def _bad_headers(case) -> bool:
+    """True when Schemathesis made the headers invalid on purpose, e.g. left out the credential."""
+    meta = getattr(case, "meta", None)
+    if meta is None:
+        return False
+    components = getattr(meta, "components", None) or {}
+    if any(_value(loc) == "header" and info.mode.is_negative for loc, info in components.items()):
+        return True
+    # Coverage cases name the one header they test (a missing Authorization, say).
+    data = getattr(getattr(meta, "phase", None), "data", None)
+    return _value(getattr(data, "parameter_location", None)) == "header" and str(
+        getattr(data, "parameter", "") or ""
+    ).lower() in _SIGNED_HEADERS
+
+
+@schemathesis.hook
+def before_call(context, case, kwargs):
+    # A case that tests the API rejects bad headers must reach it as generated: signing would
+    # put a valid credential back. It expects a rejection either way.
+    if not _bad_headers(case):
+        kwargs["auth"] = SIGNER
 `;
 }
 

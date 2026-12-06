@@ -1,5 +1,5 @@
 {
-  "createdAt": "2026-12-05T21:49:46.098Z",
+  "createdAt": "2026-12-06T09:47:08.746Z",
   "totals": {
     "smokeSuccessPct": 100,
     "fakeIdPct": 0,
@@ -652,7 +652,7 @@
         }
       },
       "load": {
-        "requests": 646096,
+        "requests": 547416,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -737,7 +737,7 @@
         }
       },
       "load": {
-        "requests": 642306,
+        "requests": 587831,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -822,7 +822,7 @@
         }
       },
       "load": {
-        "requests": 566721,
+        "requests": 631886,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -907,7 +907,7 @@
         }
       },
       "load": {
-        "requests": 640271,
+        "requests": 662646,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -992,7 +992,7 @@
         }
       },
       "load": {
-        "requests": 615561,
+        "requests": 610941,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 0,
@@ -1077,7 +1077,7 @@
         }
       },
       "load": {
-        "requests": 607076,
+        "requests": 633246,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 0,
@@ -1088,6 +1088,176 @@
         "exit": 2,
         "stopped": true,
         "opRequests": 0
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "hmac",
+      "tests": "Every request must carry base64(HMAC-SHA256(secret, timestamp + method + path + body)) with a fresh timestamp and a key id, and the spec declares no scheme: the recipe is in auth.signing in loadam.config.json. Bodies must be signed byte for byte.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /payments": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /payments": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /payments/{paymentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /payments/{paymentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /payments/{paymentId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 407086,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 0,
+        "users": 0,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 1
+      },
+      "drift": {
+        "readOps": 2,
+        "probed": 2,
+        "probedWithRealIds": 2,
+        "coveragePct": 100,
+        "skipped": 3,
+        "expected": 0,
+        "found": 0,
+        "missed": [],
+        "falsePositives": []
+      }
+    },
+    {
+      "target": "sigv4",
+      "tests": "An API Gateway export (x-amazon-apigateway-authtype: awsSigv4, region in the server host) that checks AWS Signature Version 4 on every request, with temporary credentials (a session token). loadam must map it from the spec alone, with the standard AWS env vars.",
+      "smoke": {
+        "ops": 5,
+        "okOps": 5,
+        "successPct": 100,
+        "requests": 6,
+        "unroutedRequests": 0,
+        "idRequests": 3,
+        "fakeIdRequests": 0,
+        "fkRequests": 0,
+        "fakeFkRequests": 0,
+        "validationRejects": 0,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "serverErrors": 0,
+        "perOp": {
+          "GET /jobs": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200, 200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "POST /jobs": {
+            "reached": true,
+            "ok": true,
+            "statuses": [201],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "GET /jobs/{jobId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "PUT /jobs/{jobId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [200],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          },
+          "DELETE /jobs/{jobId}": {
+            "reached": true,
+            "ok": true,
+            "statuses": [204],
+            "fakeIds": 0,
+            "fakeFks": 0,
+            "rejected": []
+          }
+        }
+      },
+      "load": {
+        "requests": 386006,
+        "authRejects": 0,
+        "credsLeaked": 0,
+        "authCalls": 0,
+        "users": 0,
+        "userPoolMisses": 0
+      },
+      "badCreds": {
+        "exit": 2,
+        "stopped": true,
+        "opRequests": 1
       },
       "drift": {
         "readOps": 2,
@@ -1162,7 +1332,7 @@
         }
       },
       "load": {
-        "requests": 566265,
+        "requests": 589535,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -1247,7 +1417,7 @@
         }
       },
       "load": {
-        "requests": 521791,
+        "requests": 551411,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 13,
@@ -1332,7 +1502,7 @@
         }
       },
       "load": {
-        "requests": 493561,
+        "requests": 503601,
         "authRejects": 0,
         "credsLeaked": 0,
         "authCalls": 5,

@@ -16,9 +16,13 @@ loadam reads the `securitySchemes` in your spec and creates an **auth profile** 
 | `oauth2` password                      | `oauth2_password` | `<SCHEME_ID>_USERNAME` + `<SCHEME_ID>_PASSWORD` (client ID and secret optional) |
 | `oauth2` authorization code (incl. PKCE) | `oauth2_refresh` | `<SCHEME_ID>_REFRESH_TOKEN` + `<SCHEME_ID>_CLIENT_ID` (secret optional) |
 | `mutualTLS` (OpenAPI 3.1)              | `mtls`       | none: pass `--cert` and `--key`                                  |
+| `apiKey` with `x-amazon-apigateway-authtype: awsSigv4` | `sigv4` | `AWS_ACCESS_KEY_ID` + `AWS_SECRET_ACCESS_KEY` (`AWS_SESSION_TOKEN` optional) |
+| `auth.signing` in `loadam.config.json` | `hmac` or `sigv4` | the ones you name (`secretEnv`, `keyIdEnv`), or the AWS ones |
 | A login operation (`POST /auth/login`) | `login`      | `API_USER` + `API_PASS`, or whatever its body uses              |
 
 For OAuth2, the k6 test, the contract tests, and `loadam diff` fetch a token from the spec's `tokenUrl` for you, and fetch a new one before it expires. When a scheme lists several flows, loadam picks client credentials, then password, then a refresh token for the authorization-code flow. See [OAuth2 with a user](/docs/guides/gated-endpoints#oauth2-with-a-user). The MCP server only generates placeholders for OAuth2 in this version.
+
+Signed requests (`hmac`, `sigv4`) are signed per request, after the request is built. See [Signed requests](/docs/guides/gated-endpoints#signed-requests).
 
 A `login` profile isn't a security scheme: loadam adds it when the spec has a login operation, or when you declare one in `loadam.config.json`. See [Load testing gated endpoints](/docs/guides/gated-endpoints).
 

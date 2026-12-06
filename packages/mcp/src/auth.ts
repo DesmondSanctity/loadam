@@ -91,6 +91,16 @@ function apply(
     case "custom":
       notes.push(`Custom auth signer "${p.signerRef}" — wire manually.`);
       return;
+    case "hmac":
+      notes.push(
+        `Signed requests "${p.id}" (HMAC): the MCP server doesn't sign requests, so calls to these operations will be rejected.`,
+      );
+      return;
+    case "sigv4":
+      notes.push(
+        `AWS SigV4 "${p.id}": the MCP server doesn't sign requests, so calls to these operations will be rejected.`,
+      );
+      return;
     case "login":
       notes.push(
         `Login profile "${p.id}" (${p.operationId}): the MCP server doesn't log in for you. Set the scheme's token env var instead.`,

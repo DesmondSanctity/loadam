@@ -138,6 +138,37 @@ export const AuthProfile = z.discriminatedUnion("kind", [
     signerRef: z.string(),
   }),
   /**
+   * An HMAC signature computed from each request: `stringToSign` and the
+   * `headers` values are templates over the request ({method}, {path},
+   * {body}, {timestamp}, …); header values may also use {signature}.
+   */
+  z.object({
+    id: z.string(),
+    kind: z.literal("hmac"),
+    secretEnv: z.string(),
+    keyIdEnv: z.string().optional(),
+    algorithm: z.enum(["sha1", "sha256", "sha512"]),
+    secretEncoding: z.enum(["utf8", "base64", "hex"]),
+    signatureEncoding: z.enum(["hex", "base64"]),
+    stringToSign: z.string(),
+    headers: z.record(z.string(), z.string()),
+    /** The security scheme this signature stands in for. Absent: every gated op. */
+    scheme: z.string().optional(),
+  }),
+  /** AWS Signature Version 4, as API Gateway (IAM auth) and other AWS APIs expect. */
+  z.object({
+    id: z.string(),
+    kind: z.literal("sigv4"),
+    region: z.string(),
+    service: z.string(),
+    accessKeyIdEnv: z.string(),
+    secretAccessKeyEnv: z.string(),
+    /** Sent only when set at runtime (temporary credentials). */
+    sessionTokenEnv: z.string(),
+    /** The security scheme this signature stands in for. Absent: every gated op. */
+    scheme: z.string().optional(),
+  }),
+  /**
    * A token (or session cookie) obtained by calling one of the API's own
    * operations, e.g. POST /auth/login {email, password} → {token}.
    * Detected from the spec or declared in loadam.config.json.

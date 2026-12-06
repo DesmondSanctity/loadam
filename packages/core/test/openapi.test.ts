@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromOpenApi, fromOpenApiFile, parseIR } from "../src/index.js";
+import { awsRegionService, fromOpenApi, fromOpenApiFile, parseIR } from "../src/index.js";
 
 const PETSTORE = new URL("../../../fixtures/specs/petstore.openapi.yaml", import.meta.url).pathname;
 
@@ -168,5 +168,42 @@ describe("openapi adapter — OAuth2 flows and mutual TLS", () => {
       id: "cert",
       kind: "mtls",
     });
+  });
+
+  const gateway = {
+    type: "apiKey",
+    name: "Authorization",
+    in: "header",
+    "x-amazon-apigateway-authtype": "awsSigv4",
+  };
+
+  it("maps an API Gateway awsSigv4 scheme to sigv4, region and service from the host", () => {
+    const doc = {
+      ...docWith({ sigv4: gateway }),
+      servers: [{ url: "https://abc123.execute-api.eu-west-1.amazonaws.com/prod" }],
+    } as Parameters<typeof fromOpenApi>[0];
+    expect(fromOpenApi(doc).auth[0]).toEqual({
+      id: "sigv4",
+      kind: "sigv4",
+      region: "eu-west-1",
+      service: "execute-api",
+      accessKeyIdEnv: "AWS_ACCESS_KEY_ID",
+      secretAccessKeyEnv: "AWS_SECRET_ACCESS_KEY",
+      sessionTokenEnv: "AWS_SESSION_TOKEN",
+    });
+  });
+
+  it("defaults sigv4 to us-east-1 execute-api, and knows Lambda function URLs", () => {
+    expect(fromOpenApi(docWith({ sigv4: gateway })).auth[0]).toMatchObject({
+      region: "us-east-1",
+      service: "execute-api",
+    });
+    expect(awsRegionService(["https://xyz.lambda-url.ap-south-1.on.aws/"])).toEqual({
+      region: "ap-south-1",
+      service: "lambda",
+    });
+    // A plain API key on Authorization stays an API key.
+    const { "x-amazon-apigateway-authtype": _, ...plain } = gateway;
+    expect(fromOpenApi(docWith({ key: plain })).auth[0]).toMatchObject({ kind: "apiKey" });
   });
 });

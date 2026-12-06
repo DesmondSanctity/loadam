@@ -13,3 +13,12 @@ export {
 } from "./report.js";
 export { resolveAuth, resolveTokenUrl, apiKeyEnv, type ResolvedAuth } from "./auth.js";
 export { certFetch, type ClientCertFiles } from "./tls.js";
+export {
+  fillTemplate,
+  signerFor,
+  signHmac,
+  signingValues,
+  signSigV4,
+  type SignableRequest,
+  type SignOptions,
+} from "./sign.js";

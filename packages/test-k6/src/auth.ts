@@ -13,6 +13,8 @@ export interface AuthEmission {
   loginOps: string[];
   /** True when some credential can be fetched again (OAuth2, login). */
   renewable: boolean;
+  /** True when requests are signed (HMAC, SigV4): the rig calls signRequest() on each. */
+  signing: boolean;
   /** The auth runtime for config.js: helpers, one entry per profile, `authFor`. */
   runtime: string;
   /** Requirement sets an operation's requests use: any one set, every profile in it. `[]` = public. */
@@ -47,6 +49,9 @@ export function emitAuth(ir: IR): AuthEmission {
   const backing = new Map<string, Login>(); // scheme id → login that supplies it
   for (const l of logins) if (l.scheme && known.has(l.scheme)) backing.set(l.scheme, l);
   const globalLogins = logins.filter((l) => !l.scheme || !known.has(l.scheme)).map((l) => l.id);
+  const signers = profiles.filter((p): p is Signer => p.kind === "hmac" || p.kind === "sigv4");
+  // Signers set up without a scheme go on every authenticated request, like global logins.
+  const globalSigners = signers.filter((p) => !p.scheme).map((p) => p.id);
   const opsById = new Map(ir.operations.map((o) => [o.id, o]));
 
   const entries: string[] = [];
@@ -175,6 +180,52 @@ export function emitAuth(ir: IR): AuthEmission {
         notes.push(`Custom auth signer "${p.signerRef}": wire it up by hand in config.js.`);
         entries.push(entry(p.id, "false", ""));
         break;
+      case "hmac": {
+        const need = [p.secretEnv, ...(p.keyIdEnv ? [p.keyIdEnv] : [])];
+        for (const v of need) envVars.add(v);
+        const cfg = {
+          algorithm: p.algorithm,
+          secretEncoding: p.secretEncoding,
+          signatureEncoding: p.signatureEncoding,
+          stringToSign: p.stringToSign,
+          headers: p.headers,
+        };
+        entries.push(
+          entry(
+            p.id,
+            readyFor(new Set(need)),
+            "",
+            `__hmacSign(req, ${JSON.stringify(cfg)}, __env(${lit(p.secretEnv)}), ${p.keyIdEnv ? `__env(${lit(p.keyIdEnv)})` : "''"});`,
+          ),
+        );
+        notes.push(
+          `Signed requests ("${p.id}"): each request gets an HMAC-${p.algorithm.toUpperCase()} signature keyed with \`${p.secretEnv}\`, in ${Object.keys(
+            p.headers,
+          )
+            .map((h) => `\`${h}\``)
+            .join(
+              ", ",
+            )}. Signatures carry a timestamp, so keep the load generator's clock in sync.`,
+        );
+        break;
+      }
+      case "sigv4": {
+        envVars.add(p.accessKeyIdEnv);
+        envVars.add(p.secretAccessKeyEnv);
+        optionalEnv.add(p.sessionTokenEnv);
+        entries.push(
+          entry(
+            p.id,
+            readyFor(new Set([p.accessKeyIdEnv, p.secretAccessKeyEnv])),
+            "",
+            `__sigv4Sign(req, ${lit(p.region)}, ${lit(p.service)}, __env(${lit(p.accessKeyIdEnv)}), __env(${lit(p.secretAccessKeyEnv)}), __env(${lit(p.sessionTokenEnv)}));`,
+          ),
+        );
+        notes.push(
+          `AWS SigV4 ("${p.id}"): requests are signed for ${p.service} in ${p.region} with \`${p.accessKeyIdEnv}\` and \`${p.secretAccessKeyEnv}\` (and \`${p.sessionTokenEnv}\` when set). Keep the load generator's clock in sync: AWS rejects signatures more than 5 minutes off.`,
+        );
+        break;
+      }
     }
   }
 
@@ -193,7 +244,9 @@ export function emitAuth(ir: IR): AuthEmission {
     if (req.length === 0) return [];
     const sets = req.map((set) => set.map((r) => r.profileId).filter((id) => known.has(id)));
     // Prefer authenticating over the anonymous option (`{}`) when both are allowed.
-    const authed = sets.filter((s) => s.length > 0).map((s) => [...s, ...globalLogins]);
+    const authed = sets
+      .filter((s) => s.length > 0)
+      .map((s) => [...s, ...globalLogins, ...globalSigners.filter((id) => !s.includes(id))]);
     const anon = sets.filter((s) => s.length === 0);
     return [...authed, ...anon];
   };
@@ -327,7 +380,7 @@ export function adoptAuth(data) {
   __adopted = true;
   if (data && data.refresh && data.row === __row(__VU)) Object.assign(__refresh, data.refresh);
 }
-${oauth.length > 0 ? OAUTH_RUNTIME : ""}
+${oauth.length > 0 ? OAUTH_RUNTIME : ""}${signers.length > 0 ? SIGN_RUNTIME : ""}
 const __tokens = {};
 
 // A fetched credential, cached per VU and fetched again shortly before it expires.
@@ -373,7 +426,17 @@ export function authFor(sets) {
   return out;
 }
 
-/** Forget cached tokens behind these profiles. True when there is something to fetch again. */
+${
+  signers.length > 0
+    ? `/** Sign a request once its URL, body and headers are final. req is { method, url, body, headers }. */
+export function signRequest(a, req) {
+  for (const id of a.ids || []) if (AUTH[id] && AUTH[id].sign && AUTH[id].ready()) AUTH[id].sign(req);
+  return req;
+}
+
+`
+    : ""
+}/** Forget cached tokens behind these profiles. True when there is something to fetch again. */
 export function renewAuth(ids) {
   let any = false;
   for (const id of ids || []) {
@@ -419,15 +482,16 @@ export function authQuery() {
     notes,
     loginOps,
     renewable: Object.keys(renew).length > 0,
+    signing: signers.length > 0,
     runtime,
     setsFor,
   };
 }
 
-function entry(id: string, ready: string, apply: string): string {
+function entry(id: string, ready: string, apply: string, sign?: string): string {
   return `  ${lit(id)}: {
     ready: function () { return ${ready}; },
-    apply: function (h, q) { ${apply} },
+    apply: function (h, q) { ${apply} },${sign ? `\n    sign: function (req) { ${sign} },` : ""}
   }`;
 }
 
@@ -609,5 +673,128 @@ function __oauthToken(id, tokenUrl, form, clientId, clientSecret, basic) {
     console.warn('loadam: OAuth2 token request to ' + url + ' failed with ' + res.status + (b.error ? ' (' + b.error + ')' : ''));
   }
   return null;
+}
+`;
+
+type Signer = Extract<AuthProfile, { kind: "hmac" | "sigv4" }>;
+
+/**
+ * Request signing for config.js: HMAC with the API's own recipe, and AWS
+ * SigV4. Self-contained (k6/crypto only, no remote imports), and kept in step
+ * with the Node signers in @loadam/test-drift by a shared test.
+ */
+export const SIGN_RUNTIME = `
+// Request signing. A signature covers the final method, URL and body, so it's
+// computed per request by signRequest(), after the request is built.
+
+function __hex(buf) {
+  const b = new Uint8Array(buf);
+  let out = '';
+  for (let i = 0; i < b.length; i++) out += ('0' + b[i].toString(16)).slice(-2);
+  return out;
+}
+
+function __unhex(h) {
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.substr(i * 2, 2), 16);
+  return out.buffer;
+}
+
+function __parseUrl(u) {
+  const m = /^[a-z][a-z0-9+.-]*:\\/\\/([^/?#]+)([^?#]*)(?:\\?([^#]*))?/i.exec(String(u)) || [];
+  return { host: (m[1] || '').toLowerCase(), path: m[2] || '/', query: m[3] || '' };
+}
+
+// The bytes that are sent. k6 builds multipart bodies itself, so those sign as empty.
+function __bodyText(b) {
+  return typeof b === 'string' ? b : '';
+}
+
+function __fill(t, v) {
+  return String(t).replace(/\\{([^{}]*)\\}/g, function (m, k) { return v[k] !== undefined ? v[k] : m; });
+}
+
+function __signValues(req, keyId) {
+  const u = __parseUrl(req.url);
+  const now = Date.now();
+  const body = __bodyText(req.body);
+  return {
+    method: String(req.method).toUpperCase(),
+    path: u.path + (u.query ? '?' + u.query : ''),
+    pathOnly: u.path,
+    query: u.query,
+    host: u.host,
+    body: body,
+    bodySha256: crypto.sha256(body, 'hex'),
+    bodySha256Base64: crypto.sha256(body, 'base64'),
+    timestamp: String(Math.floor(now / 1000)),
+    timestampMs: String(now),
+    date: new Date(now).toISOString(),
+    nonce: __hex(crypto.randomBytes(16)),
+    keyId: keyId || '',
+  };
+}
+
+function __hmacSign(req, cfg, secret, keyId) {
+  const v = __signValues(req, keyId);
+  const key = cfg.secretEncoding === 'base64' ? encoding.b64decode(secret)
+    : cfg.secretEncoding === 'hex' ? __unhex(secret) : secret;
+  v.signature = crypto.hmac(cfg.algorithm, key, __fill(cfg.stringToSign, v), cfg.signatureEncoding);
+  for (const name in cfg.headers) req.headers[name] = __fill(cfg.headers[name], v);
+}
+
+function __rfc3986(s) {
+  return encodeURIComponent(s).replace(/[!'()*]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); });
+}
+
+function __dec(s) {
+  try { return decodeURIComponent(s.replace(/\\+/g, ' ')); } catch (_) { return s; }
+}
+
+// AWS Signature Version 4.
+function __sigv4Sign(req, region, service, accessKeyId, secretAccessKey, sessionToken) {
+  const u = __parseUrl(req.url);
+  const amzDate = new Date().toISOString().replace(/[-:]/g, '').replace(/\\.\\d{3}/, '');
+  const day = amzDate.slice(0, 8);
+  const payloadHash = crypto.sha256(__bodyText(req.body), 'hex');
+  req.headers['X-Amz-Date'] = amzDate;
+  if (sessionToken) req.headers['X-Amz-Security-Token'] = sessionToken;
+  if (service === 's3') req.headers['X-Amz-Content-Sha256'] = payloadHash;
+  // The path is already percent-encoded once; every service but S3 wants it encoded again.
+  const path = u.path || '/';
+  const canonicalPath = service === 's3' ? path : path.split('/').map(__rfc3986).join('/');
+  const canonicalQuery = u.query.split('&')
+    .filter(function (x) { return x !== ''; })
+    .map(function (pair) {
+      const i = pair.indexOf('=');
+      return [__rfc3986(__dec(i < 0 ? pair : pair.slice(0, i))), __rfc3986(__dec(i < 0 ? '' : pair.slice(i + 1)))];
+    })
+    .sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0; })
+    .map(function (kv) { return kv[0] + '=' + kv[1]; })
+    .join('&');
+  // Host, the x-amz-* headers, and Content-Type when there is one.
+  const signed = { host: u.host };
+  for (const n in req.headers) {
+    const l = n.toLowerCase();
+    if (l.indexOf('x-amz-') === 0 || l === 'content-type') signed[l] = String(req.headers[n]).trim().replace(/\\s+/g, ' ');
+  }
+  const names = Object.keys(signed).sort();
+  const signedHeaders = names.join(';');
+  const canonicalRequest = [
+    String(req.method).toUpperCase(),
+    canonicalPath,
+    canonicalQuery,
+    names.map(function (n) { return n + ':' + signed[n] + '\\n'; }).join(''),
+    signedHeaders,
+    payloadHash,
+  ].join('\\n');
+  const scope = day + '/' + region + '/' + service + '/aws4_request';
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, crypto.sha256(canonicalRequest, 'hex')].join('\\n');
+  let key = crypto.hmac('sha256', 'AWS4' + secretAccessKey, day, 'binary');
+  key = crypto.hmac('sha256', key, region, 'binary');
+  key = crypto.hmac('sha256', key, service, 'binary');
+  key = crypto.hmac('sha256', key, 'aws4_request', 'binary');
+  const signature = crypto.hmac('sha256', key, stringToSign, 'hex');
+  req.headers['Authorization'] = 'AWS4-HMAC-SHA256 Credential=' + accessKeyId + '/' + scope + ', SignedHeaders=' + signedHeaders + ', Signature=' + signature;
 }
 `;

@@ -5,6 +5,8 @@
 //   node bench/contract.mjs                 every target
 //   node bench/contract.mjs --only widgets  a subset
 //   node bench/contract.mjs --json          results JSON only
+//   node bench/contract.mjs --bad-creds     negative control: wrong credentials, so
+//                                           every auth target must show findings
 //
 // Needs a built CLI (`pnpm build`) and a Python with schemathesis 4 + pytest
 // + python-dotenv. Set LOADAM_BENCH_PYTHON to it; otherwise `python3` is tried.
@@ -28,6 +30,7 @@ const opt = (n) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const jsonOnly = args.includes("--json");
+const badCreds = args.includes("--bad-creds");
 const only = opt("--only")?.split(",");
 const EXAMPLES = Number(opt("--examples") ?? 10);
 const log = (...a) => {
@@ -49,6 +52,8 @@ const CLEAN = [
   "mtls",
   "session",
   "cookies",
+  "hmac",
+  "sigv4",
 ];
 
 // APIs with planted bugs. Each planted bug names the check code that should
@@ -235,13 +240,34 @@ async function runTarget(def, py, outDir) {
     if (gen.code !== 0) return { name: t.name, error: `loadam contract failed:\n${gen.out}` };
     const r = await run(py, ["-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short"], {
       cwd: join(dir, "suite"),
-      env: { BASE_URL: server.url, ...(t.env ?? {}), ...certEnv },
+      env: {
+        BASE_URL: server.url,
+        ...(t.env ?? {}),
+        ...(badCreds ? (t.badEnv ?? {}) : {}),
+        ...certEnv,
+      },
     });
     await writeFile(join(dir, "pytest.log"), r.out);
     // pytest: 0 = all passed, 1 = some failed; anything else is a broken run.
     if (r.code !== 0 && r.code !== 1)
       return { name: t.name, error: `pytest did not run:\n${r.out.slice(-2000)}` };
-    return { name: t.name, findings: parseFindings(r.out), seconds: (Date.now() - started) / 1000 };
+    const findings = parseFindings(r.out);
+    // Schemathesis doesn't count a 401 on every call as a failure, so a suite that never got
+    // through auth could pass. Every gated operation must get past auth at least once.
+    if (t.auth) {
+      const seen = new Map();
+      for (const e of server.log) {
+        if (!e.op || e.op.startsWith("__")) continue;
+        const s = seen.get(e.op) ?? { ok: 0, rejected: 0 };
+        if (e.authRejected) s.rejected++;
+        else s.ok++;
+        seen.set(e.op, s);
+      }
+      for (const [op, s] of seen)
+        if (s.rejected > 0 && s.ok === 0)
+          findings[op] = new Set([...(findings[op] ?? []), "never-authenticated"]);
+    }
+    return { name: t.name, findings, seconds: (Date.now() - started) / 1000 };
   } finally {
     await server.close();
   }

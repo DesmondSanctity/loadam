@@ -103,6 +103,7 @@ export async function runDiff(spec: string, opts: DiffOptions): Promise<void> {
     timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 5000,
     safeOnly: !opts.mutating,
     fetch: fetchImpl,
+    sign: auth.sign,
   });
 
   const findings = compareProbes({ ir, probes });
