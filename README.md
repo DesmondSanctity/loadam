@@ -26,7 +26,7 @@ That's it. One spec → a load test, a contract suite, a drift check, and an MCP
 
 Both are compiled from the same **Intermediate Representation (IR)** built from your spec.
 
-> **What's new in 0.4.0**: load tests now work on APIs behind a login. loadam finds the login call in your spec, renews tokens before they expire, gives each virtual user its own account with `--users`, sends credentials only where the spec asks for them, and stops with exit code 2 when the credentials are wrong. The HTML report is redesigned: it says why a run failed and has a table of every endpoint you can filter, search and sort. See the [CHANGELOG](CHANGELOG.md#040---2026-12-05) for the full list.
+> **What's new in 0.5.0**: three more kinds of gated API work in load tests, contract tests and `loadam diff`. OAuth2 logins that need a user (the password grant, and refresh tokens for browser logins such as PKCE), client certificates for mutual TLS, and signed requests: AWS SigV4, read straight from API Gateway exports, or an HMAC recipe of the API's own. Wrong credentials, a rejected certificate or a rejected signature stop the run with exit code 2 before any load. See the [CHANGELOG](CHANGELOG.md#050---2026-12-06) for the full list.
 
 ---
 
@@ -219,7 +219,7 @@ packages/
 
 loadam handles CRUD-style specs end-to-end, including nested resources, wrapped responses, and specs with 100+ operations (PokeAPI's 102 pass the smoke test). Heavy polymorphism (`oneOf`, discriminators) may still need hand edits to the generated files.
 
-|                           | Now (0.4)             | Planned                      |
+|                           | Now (0.5)             | Planned                      |
 | ------------------------- | --------------------- | ---------------------------- |
 | OpenAPI 3.x               | ✅                    |                              |
 | Postman / HAR / curl      | curl only             | Postman + HAR                |
