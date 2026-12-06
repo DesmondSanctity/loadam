@@ -1,5 +1,6 @@
 import type { IR, Operation, Param } from "@loadam/core";
 import type { ProbeResult } from "./diff.js";
+import type { SignableRequest } from "./sign.js";
 
 export interface ProbeOptions {
   baseUrl: string;
@@ -15,6 +16,8 @@ export interface ProbeOptions {
   pathParams?: Record<string, string | number>;
   /** fetch to use, e.g. one that presents a client certificate. Default: global fetch. */
   fetch?: typeof fetch;
+  /** Signs each request once its URL is final (HMAC, SigV4). */
+  sign?: (req: SignableRequest) => void;
 }
 
 /**
@@ -87,9 +90,11 @@ export async function probeOperations(
       try {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), timeout);
+        const req = { method: op.method, url, headers: { ...(opts.headers ?? {}) } };
+        opts.sign?.(req);
         const resp = await (opts.fetch ?? fetch)(url, {
           method: op.method,
-          headers: opts.headers ?? {},
+          headers: req.headers,
           signal: ac.signal,
         });
         clearTimeout(timer);

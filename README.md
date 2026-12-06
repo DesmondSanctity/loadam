@@ -227,11 +227,12 @@ loadam handles CRUD-style specs end-to-end, including nested resources, wrapped 
 | Schemathesis contract     | ✅                    |                              |
 | Drift report              | ✅                    |                              |
 | MCP server (stdio + HTTP) | ✅ read-only default  | per-op `--writes` opt-in     |
-| Auth                      | bearer, apiKey, basic, OAuth2 client credentials, password and refresh token¹, login flows², client certificates (mTLS) | HMAC request signing, AWS SigV4 |
+| Auth                      | bearer, apiKey, basic, OAuth2 client credentials, password and refresh token¹, login flows², client certificates (mTLS), HMAC request signing and AWS SigV4³ | AWS credentials from `~/.aws` profiles |
 | Spec scale                | 100+ ops              | ~600 ops + polymorphism      |
 
 ¹ k6 test, contract suite, and `diff`. The generated MCP server leaves OAuth2 for you to wire up. For browser logins (PKCE, device flow), sign in once and give loadam the refresh token.
 ² A login operation in the spec (or in `loadam.config.json`) that returns a token or a session cookie.
+³ k6 test, contract suite, and `diff`. SigV4 is read from API Gateway exports; HMAC recipes are set in `loadam.config.json`.
 
 ## Examples
 

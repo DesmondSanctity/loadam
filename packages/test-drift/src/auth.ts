@@ -1,4 +1,5 @@
 import type { AuthProfile, IR } from "@loadam/core";
+import { type SignableRequest, signerFor } from "./sign.js";
 
 export interface ResolvedAuth {
   headers: Record<string, string>;
@@ -6,6 +7,8 @@ export interface ResolvedAuth {
   /** Env vars the spec's auth needs that are not set. */
   missing: string[];
   notes: string[];
+  /** Signs each request (HMAC, SigV4) once its URL and body are final. */
+  sign?: (req: SignableRequest) => void;
 }
 
 /** The env var names loadam uses for each scheme — shared with the k6 and contract generators. */
@@ -85,6 +88,22 @@ export async function resolveAuth(
       case "oauth2_refresh": {
         const token = await oauthToken(p, env, baseUrl, fetchImpl, out, need);
         if (token) out.headers.Authorization = `Bearer ${token}`;
+        break;
+      }
+      case "hmac":
+      case "sigv4": {
+        const s = signerFor(p, env);
+        out.missing.push(...s.missing);
+        if (s.sign) {
+          const prev = out.sign;
+          const next = s.sign;
+          out.sign = prev
+            ? (req) => {
+                prev(req);
+                next(req);
+              }
+            : next;
+        }
         break;
       }
       default:

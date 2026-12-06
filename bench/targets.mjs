@@ -284,6 +284,76 @@ export const targets = [
     ],
   },
   {
+    name: "hmac",
+    title: "HMAC-signed requests",
+    tests:
+      "Every request must carry base64(HMAC-SHA256(secret, timestamp + method + path + body)) with a fresh timestamp and a key id, and the spec declares no scheme: the recipe is in auth.signing in loadam.config.json. Bodies must be signed byte for byte.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "hmac",
+      keyId: "bench-key",
+      secret: "YmVuY2gtaG1hYy1zZWNyZXQ=", // ggignore: fake secret for the in-process mock API
+    },
+    config: {
+      auth: {
+        signing: {
+          type: "hmac",
+          secretEnv: "API_SECRET",
+          keyIdEnv: "API_KEY",
+          secretEncoding: "base64",
+          signatureEncoding: "base64",
+          stringToSign: "{timestamp}{method}{path}{body}",
+          headers: {
+            "X-Api-Key": "{keyId}",
+            "X-Timestamp": "{timestamp}",
+            "X-Signature": "{signature}",
+          },
+        },
+      },
+    },
+    env: { API_KEY: "bench-key", API_SECRET: "YmVuY2gtaG1hYy1zZWNyZXQ=" }, // ggignore: fake credentials for the in-process mock API
+    badEnv: { API_SECRET: "d3Jvbmc=" }, // ggignore: deliberately wrong fake secret
+    resources: [
+      {
+        name: "payment",
+        collection: "payments",
+        fields: {
+          currency: { type: "string", required: true },
+          memo: { type: "string", required: true },
+        },
+      },
+    ],
+  },
+  {
+    name: "sigv4",
+    title: "AWS SigV4",
+    tests:
+      "An API Gateway export (x-amazon-apigateway-authtype: awsSigv4, region in the server host) that checks AWS Signature Version 4 on every request, with temporary credentials (a session token). loadam must map it from the spec alone, with the standard AWS env vars.",
+    smoke: true,
+    load: true,
+    auth: {
+      scheme: "sigv4",
+      region: "eu-west-1",
+      accessKeyId: "AKIDBENCH", // ggignore: fake key for the in-process mock API
+      secretAccessKey: "bench/sigv4+secret", // ggignore: fake secret for the in-process mock API
+      sessionToken: "bench-session-token", // ggignore: fake token for the in-process mock API
+    },
+    env: {
+      AWS_ACCESS_KEY_ID: "AKIDBENCH", // ggignore: fake key for the in-process mock API
+      AWS_SECRET_ACCESS_KEY: "bench/sigv4+secret", // ggignore: fake secret for the in-process mock API
+      AWS_SESSION_TOKEN: "bench-session-token", // ggignore: fake token for the in-process mock API
+    },
+    badEnv: { AWS_SECRET_ACCESS_KEY: "wrong" }, // ggignore: deliberately wrong fake secret
+    resources: [
+      {
+        name: "job",
+        collection: "jobs",
+        fields: { queue: { type: "string", required: true } },
+      },
+    ],
+  },
+  {
     name: "session",
     title: "Session",
     tests:

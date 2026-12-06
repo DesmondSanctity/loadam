@@ -42,6 +42,13 @@ drift can be reached. If the self-test fails, fix the benchmark, not loadam.
 | `ledger`   | Foreign keys `from`/`to` that no name or description can reveal: needs `loadam.config.json`. |
 | `vault`    | API key in a header, declared in the spec; requests without it get 401.          |
 | `tokens`   | OAuth2 client credentials with a relative `tokenUrl`; tokens last 8 seconds.    |
+| `password` | OAuth2 password grant, public client; tokens last 8 seconds.                    |
+| `refresh`  | OAuth2 refresh tokens that rotate on use, one per user for ten users.            |
+| `oidc`     | `openIdConnect` scheme set up via `auth.oauth2`; token endpoint takes only Basic client auth. |
+| `mtls`     | HTTPS API that requires a client certificate.                                    |
+| `mtlskey`  | The same, with a passphrase-protected PKCS#8 key.                                |
+| `hmac`     | Every request HMAC-signed over timestamp, method, path and body; recipe in `loadam.config.json`. |
+| `sigv4`    | API Gateway export checking AWS SigV4 on every request, with a session token.    |
 | `session`  | Login returns a JWT that lasts 8 seconds; the list route is public. No config.  |
 | `cookies`  | Login sets an `sid` cookie that lasts 8 seconds; the spec declares no scheme.   |
 | `tenants`  | Ten accounts, passed with `--users`; each load VU must log in as its own user.  |
@@ -80,10 +87,14 @@ pytest against the reference APIs. Needs a Python with `schemathesis>=4,<5`,
 
 - **Clean APIs** (`petstore`, `accounts`, `blog`, `orders`, `vault`, and the
   auth targets `tokens`, `password`, `refresh`, `oidc`, `mtls`, `session`,
-  `cookies`) behave exactly as their spec says, so every finding is a false
+  `cookies`, `hmac`, `sigv4`) behave exactly as their spec says, so every finding is a false
   positive. A test that crashes without a check code (a TLS or connection
   error) counts as an `error` finding, so a run that never authenticated can't
-  pass as clean.
+  pass as clean. Schemathesis doesn't treat a `401` on every call as a failure,
+  so the benchmark also checks the API's own request log: every gated operation
+  must get past auth at least once, or it's reported as `never-authenticated`.
+  `--bad-creds` runs with each target's wrong credentials as a negative
+  control: every auth target should then show findings.
 - **Planted bugs**, each tied to the Schemathesis check that should report it:
 
   | Bug                                         | Check | API       |

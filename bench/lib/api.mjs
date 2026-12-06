@@ -10,9 +10,11 @@
 //
 // No dependencies: node:http(s) + node:crypto only (and the openssl CLI for the mTLS target).
 
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
+// The SigV4 signer loadam's drift checks use, tested against AWS's published vectors.
+import { signSigV4 } from "../../packages/test-drift/dist/index.js";
 import { benchCerts } from "./tls.mjs";
 
 // ─── definition helpers ────────────────────────────────────────────────────
@@ -256,6 +258,16 @@ export function buildSpec(t) {
   }
 
   const securitySchemes = {};
+  if (t.auth?.scheme === "sigv4") {
+    // How API Gateway exports IAM auth.
+    securitySchemes.sigv4 = {
+      type: "apiKey",
+      name: "Authorization",
+      in: "header",
+      "x-amazon-apigateway-authtype": "awsSigv4",
+    };
+  }
+  // scheme "hmac" declares nothing: the signing recipe lives in loadam.config.json.
   if (t.auth?.scheme === "login") {
     // Not every API names its scheme: a cookie session may declare none at all.
     if (!t.auth.cookie)
@@ -333,7 +345,15 @@ export function buildSpec(t) {
   const spec = {
     openapi: t.auth?.scheme === "mtls" ? "3.1.0" : "3.0.3",
     info: { title: t.title, version: "1.0.0" },
-    servers: [{ url: "http://localhost:4010" }],
+    // SigV4 takes its region from an API Gateway host.
+    servers: [
+      {
+        url:
+          t.auth?.scheme === "sigv4"
+            ? `https://a1b2c3.execute-api.${t.auth.region}.amazonaws.com/prod`
+            : "http://localhost:4010",
+      },
+    ],
     ...(t.auth && Object.keys(securitySchemes).length
       ? { security: [{ [Object.keys(securitySchemes)[0]]: [] }] }
       : {}),
@@ -477,8 +497,55 @@ export async function startServer(t, { minSeed = 0 } = {}) {
     tokens.set(token, { user, exp });
     return token;
   };
-  const authorized = (req, url, entry) => {
+  // Signatures carry a time; like AWS, refuse ones more than 5 minutes off.
+  const fresh = (ms) => Number.isFinite(ms) && Math.abs(Date.now() - ms) < 5 * 60 * 1000;
+  const authorized = (req, url, entry, raw) => {
     const a = t.auth;
+    if (a.scheme === "hmac") {
+      // base64(HMAC-SHA256(base64-decoded secret, timestamp + METHOD + path?query + body))
+      const ts = req.headers["x-timestamp"] ?? "";
+      if (req.headers["x-api-key"] !== a.keyId || !fresh(Number(ts) * 1000)) return false;
+      const want = createHmac("sha256", Buffer.from(a.secret, "base64"))
+        .update(`${ts}${req.method}${req.url}${raw}`)
+        .digest("base64");
+      return req.headers["x-signature"] === want;
+    }
+    if (a.scheme === "sigv4") {
+      const amz = String(req.headers["x-amz-date"] ?? "");
+      const m = amz.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+      if (!m) return false;
+      const now = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
+      if (!fresh(now.getTime())) return false;
+      if (a.sessionToken && req.headers["x-amz-security-token"] !== a.sessionToken) return false;
+      // Recompute over what arrived, with the headers the client said it signed.
+      const got = String(req.headers.authorization ?? "");
+      const signedNames = (got.match(/SignedHeaders=([^,]+)/)?.[1] ?? "").split(";");
+      const headers = {};
+      // The signer adds X-Amz-Date and the session token itself.
+      for (const n of signedNames)
+        if (
+          !["host", "x-amz-date", "x-amz-security-token"].includes(n) &&
+          req.headers[n] !== undefined
+        )
+          headers[n] = req.headers[n];
+      const r = {
+        method: req.method,
+        url: `http://${req.headers.host}${req.url}`,
+        body: raw,
+        headers,
+      };
+      signSigV4(
+        { id: "sigv4", kind: "sigv4", region: a.region, service: "execute-api" },
+        {
+          accessKeyId: a.accessKeyId,
+          secretAccessKey: a.secretAccessKey,
+          sessionToken: a.sessionToken,
+        },
+        r,
+        { now },
+      );
+      return got === r.headers.Authorization;
+    }
     if (a.scheme === "login") {
       const s = sessionOf(req);
       if (s) entry.user = s.user;
@@ -530,11 +597,11 @@ export async function startServer(t, { minSeed = 0 } = {}) {
   };
 
   const handler = (req, resp) => {
-    let raw = "";
-    req.on("data", (c) => {
-      raw += c;
-    });
+    // Whole, then decoded: a chunk boundary can split a multi-byte character.
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
       const url = new URL(req.url, "http://x");
       const match = ops
         .map((op) => ({ op, m: op.method === req.method && url.pathname.match(op.rx) }))
@@ -682,7 +749,7 @@ export async function startServer(t, { minSeed = 0 } = {}) {
       const bugs = t.bugs ?? {};
       if (t.auth?.publicOps?.includes(op.key)) {
         if (carriesCreds(req, url)) entry.leakedCreds = true;
-      } else if (t.auth && !bugs.publicOps?.includes(op.key) && !authorized(req, url, entry)) {
+      } else if (t.auth && !bugs.publicOps?.includes(op.key) && !authorized(req, url, entry, raw)) {
         entry.authRejected = true;
         return send(401, { error: "unauthorized" });
       }

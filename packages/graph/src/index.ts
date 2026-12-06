@@ -8,7 +8,11 @@ export {
   type AuthConfig,
   type LoadamConfig,
   type LoginConfig,
+  type HmacSigningConfig,
   type OAuth2Config,
+  type SigningConfig,
+  type SigV4SigningConfig,
+  SIGNING_PLACEHOLDERS,
   type TlsConfig,
 } from "./config.js";
 export {

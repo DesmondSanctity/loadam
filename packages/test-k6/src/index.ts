@@ -9,4 +9,4 @@ export {
   type OperationFixtures,
 } from "./fixtures.js";
 export { sequenceForSmoke, defaultBaseUrl } from "./sequence.js";
-export { emitAuth, type AuthEmission } from "./auth.js";
+export { emitAuth, SIGN_RUNTIME, type AuthEmission } from "./auth.js";

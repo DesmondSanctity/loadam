@@ -132,6 +132,82 @@ loadam checks that both files hold PEM data before anything runs, and exits with
 
 If the API's own certificate is self-signed, k6 can't be told to trust it, so pass `--insecure` to skip verifying it. Only use that against test servers. `loadam diff` and `loadam contract` take `--cert` and `--key` too. They trust extra CAs through `NODE_EXTRA_CA_CERTS` and `REQUESTS_CA_BUNDLE`, respectively. The contract suite can't open an encrypted key: `loadam contract` stops with exit code 2 and shows the `openssl` command that decrypts a copy.
 
+## Signed requests
+
+Some APIs don't take tokens. Instead, every request carries a signature computed from the request itself, keyed with a secret. loadam signs each request after it's built, so the signature covers the exact method, URL and body that are sent, and a fresh timestamp.
+
+### AWS SigV4
+
+API Gateway exports mark IAM auth with `x-amazon-apigateway-authtype: awsSigv4`. loadam reads that, takes the region from a server URL like `https://abc123.execute-api.eu-west-1.amazonaws.com/prod`, and signs with the standard AWS env vars:
+
+```bash
+export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+export AWS_SESSION_TOKEN=…   # only for temporary credentials
+loadam test ./openapi.yaml --mode load
+```
+
+When the spec doesn't say, set it in `loadam.config.json`. Without a `scheme`, every authenticated request is signed:
+
+```json
+{ "auth": { "signing": { "type": "sigv4", "region": "eu-west-1", "service": "execute-api" } } }
+```
+
+The region defaults to `us-east-1` and the service to `execute-api`. Lambda function URLs (`….lambda-url.<region>.on.aws`) sign as `lambda`.
+
+### HMAC
+
+Home-grown schemes differ in what they sign and where the signature goes, so you describe yours in `loadam.config.json`. For an API that signs `timestamp + method + path + body` with a base64-encoded secret:
+
+```json
+{
+  "auth": {
+    "signing": {
+      "type": "hmac",
+      "secretEnv": "API_SECRET",
+      "keyIdEnv": "API_KEY",
+      "secretEncoding": "base64",
+      "signatureEncoding": "base64",
+      "stringToSign": "{timestamp}{method}{path}{body}",
+      "headers": { "X-Api-Key": "{keyId}", "X-Timestamp": "{timestamp}", "X-Signature": "{signature}" }
+    }
+  }
+}
+```
+
+And for one that signs lines of the request with a hex SHA-512 digest of the body and a nonce:
+
+```json
+{
+  "auth": {
+    "signing": {
+      "type": "hmac",
+      "secretEnv": "PARTNER_SECRET",
+      "algorithm": "sha512",
+      "stringToSign": "{method}\n{pathOnly}\n{query}\n{nonce}\n{bodySha256}",
+      "headers": { "X-Nonce": "{nonce}", "Authorization": "HMAC {signature}" }
+    }
+  }
+}
+```
+
+The templates can use these placeholders, all computed once per request so the signed string and the headers agree:
+
+| Placeholder | Value |
+| --- | --- |
+| `{method}` | `GET`, `POST`, … |
+| `{path}` / `{pathOnly}` / `{query}` | the path with its query string, the path alone, the query alone |
+| `{host}` | host and port |
+| `{body}` | the body as sent (empty for none) |
+| `{bodySha256}` / `{bodySha256Base64}` | the body's SHA-256, hex or base64 |
+| `{timestamp}` / `{timestampMs}` / `{date}` | Unix seconds, milliseconds, ISO 8601 |
+| `{nonce}` | 32 random hex characters |
+| `{keyId}` | the value of `keyIdEnv` |
+| `{signature}` | in header values only: the signature |
+
+`algorithm` is `sha256` (default), `sha1` or `sha512`. `secretEncoding` says how the secret env var is written: `utf8` (default), `base64` or `hex`. `signatureEncoding` is `hex` (default) or `base64`. To sign in place of a scheme the spec declares, name it with `scheme`.
+
+Signatures carry a timestamp, so keep the load generator's clock in sync: most APIs refuse signatures a few minutes off. A rejected signature stops the run with exit code 2 before any load, like wrong credentials. k6 builds multipart bodies itself, so they're signed as empty; APIs that hash the body will reject those requests.
+
 ## One user per virtual user
 
 With one account, every VU shares its rate limit and sees the same data, which isn't how real traffic looks. Give each VU its own account with a CSV file:
@@ -153,7 +229,7 @@ The file is copied into the rig as `users.csv`, which is git-ignored and never c
 
 ## Wrong credentials stop the run
 
-Before any load is sent, k6's `setup()` checks the credentials. Every login and OAuth2 token request has to succeed, and the simplest authenticated `GET` (a list endpoint with no required parameters) must not return `401`. If either check fails, the test stops with a message naming the env vars to check, and `loadam test` exits with code **2**, so CI can tell bad credentials from a failed test:
+Before any load is sent, k6's `setup()` checks the credentials. Every login and OAuth2 token request has to succeed, and the simplest authenticated `GET` (a list endpoint with no required parameters) must not return `401` (or `403` for signed requests, which is how AWS answers a bad signature). If either check fails, the test stops with a message naming the env vars to check, and `loadam test` exits with code **2**, so CI can tell bad credentials from a failed test:
 
 ```text
 level=error msg="test aborted: loadam: auth check failed: login via POST /auth/login failed. Check API_PASS, API_USER."
@@ -166,11 +242,11 @@ A `403` only prints a warning, because the credentials may be valid but lack acc
 
 ## Contract tests and drift checks
 
-`loadam contract` and `loadam diff` use the same login, OAuth2 grants and client certificate. The contract suite fetches a new token when the old one expires, so long suites keep working. The generated MCP server doesn't log in or fetch tokens for you: set the scheme's token env var instead.
+`loadam contract` and `loadam diff` use the same login, OAuth2 grants, signatures and client certificate. The contract suite fetches a new token when the old one expires, so long suites keep working. Signed requests are signed as they're sent, including in the stateful run. Cases where Schemathesis drops or mangles a signed header on purpose (to check that the API rejects them) go out unsigned. The generated MCP server doesn't log in, fetch tokens or sign requests for you: for logins and OAuth2, set the scheme's token env var instead.
 
 ## How it's measured
 
-The [accuracy benchmark](/docs/concepts/accuracy) includes APIs with 8-second JWTs, expiring session cookies, OAuth2 tokens (client credentials, the password grant, and rotating refresh tokens for ten users), ten separate user accounts, and an HTTPS API that requires a client certificate. Each one runs a 20-second load test, which has to finish with no `401`s, no credentials sent to public routes, and each VU logged in as its own user. A run with the wrong password, a revoked refresh token or no client certificate has to stop with exit code 2 before sending any load.
+The [accuracy benchmark](/docs/concepts/accuracy) includes APIs with 8-second JWTs, expiring session cookies, OAuth2 tokens (client credentials, the password grant, and rotating refresh tokens for ten users), ten separate user accounts, an HTTPS API that requires a client certificate, and APIs that check an HMAC signature or AWS SigV4 on every request. Each one runs a 20-second load test, which has to finish with no `401`s, no credentials sent to public routes, and each VU logged in as its own user. A run with the wrong password, a revoked refresh token, no client certificate or a wrong signing secret has to stop with exit code 2 before sending any load.
 
 ## Related
 

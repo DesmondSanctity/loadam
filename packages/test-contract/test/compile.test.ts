@@ -165,3 +165,49 @@ describe("links and check settings", () => {
     expect(toml).not.toContain("POST /customers");
   });
 });
+
+describe("signed requests", () => {
+  const spec = {
+    openapi: "3.0.3",
+    info: { title: "t", version: "1" },
+    servers: [{ url: "https://a1.execute-api.eu-west-1.amazonaws.com/prod" }],
+    security: [{ sigv4: [] }],
+    paths: {
+      "/jobs": { get: { operationId: "listJobs", responses: { 200: { description: "ok" } } } },
+    },
+    components: {
+      securitySchemes: {
+        sigv4: {
+          type: "apiKey",
+          in: "header",
+          name: "Authorization",
+          "x-amazon-apigateway-authtype": "awsSigv4",
+        },
+      },
+    },
+  };
+
+  it("signs the prepared request through a before_call hook", () => {
+    // biome-ignore lint/suspicious/noExplicitAny: test fixture
+    const ir = inferResourceGraph(fromOpenApi(spec as any));
+    const hooks = compileContract(ir, JSON.stringify(spec)).files["loadam_hooks.py"]!;
+    expect(hooks).toContain("class _Signer(requests.auth.AuthBase):");
+    expect(hooks).toContain(
+      `_sigv4_sign(r, "eu-west-1", "execute-api", os.getenv("AWS_ACCESS_KEY_ID"), os.getenv("AWS_SECRET_ACCESS_KEY"), os.getenv("AWS_SESSION_TOKEN"))`,
+    );
+    expect(hooks).toContain("@schemathesis.hook\ndef before_call(context, case, kwargs):");
+    expect(hooks).toContain('    if not _bad_headers(case):\n        kwargs["auth"] = SIGNER');
+    for (const imp of [
+      "import hashlib",
+      "import hmac",
+      "import secrets",
+      "import requests",
+      "from urllib.parse import quote, unquote_plus, urlsplit",
+    ])
+      expect(hooks).toContain(imp);
+    expect(hooks).toContain(
+      '_SIGNED_HEADERS = {"authorization", "x-amz-content-sha256", "x-amz-date", "x-amz-security-token"}',
+    );
+    expect(hooks).not.toContain("_hmac_sign(r, json.loads");
+  });
+});

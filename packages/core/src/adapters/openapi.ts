@@ -162,20 +162,34 @@ function extractAuthProfiles(doc: AnyOpenAPI): AuthProfile[] {
   const out: AuthProfile[] = [];
   for (const [id, scheme] of Object.entries(schemes)) {
     if (isRef(scheme)) continue;
-    const mapped = mapSecurityScheme(id, scheme);
+    const mapped = mapSecurityScheme(id, scheme, doc);
     if (mapped) out.push(mapped);
   }
   if (out.length === 0) out.push({ id: "none", kind: "none" });
   return out;
 }
 
-function mapSecurityScheme(id: string, s: SecuritySchemeObject): AuthProfile | null {
+function mapSecurityScheme(
+  id: string,
+  s: SecuritySchemeObject,
+  doc?: AnyOpenAPI,
+): AuthProfile | null {
   if (s.type === "http") {
     if (s.scheme === "bearer") return { id, kind: "bearer" };
     if (s.scheme === "basic") return { id, kind: "basic" };
     return null; // other http schemes deferred to V1.1
   }
   if (s.type === "apiKey") {
+    // API Gateway exports mark IAM auth as an apiKey on Authorization with this extension.
+    const authType = (s as { "x-amazon-apigateway-authtype"?: unknown })[
+      "x-amazon-apigateway-authtype"
+    ];
+    if (typeof authType === "string" && authType.toLowerCase() === "awssigv4") {
+      const urls = ((doc as { servers?: { url?: string }[] } | undefined)?.servers ?? []).map(
+        (x) => x.url ?? "",
+      );
+      return { id, ...SIGV4_ENV, ...awsRegionService(urls) };
+    }
     return {
       id,
       kind: "apiKey",
@@ -187,6 +201,29 @@ function mapSecurityScheme(id: string, s: SecuritySchemeObject): AuthProfile | n
   // OpenAPI 3.1 only; openapi-types doesn't list it.
   if ((s as { type: string }).type === "mutualTLS") return { id, kind: "mtls" };
   return null;
+}
+
+/** The standard AWS credential env vars, so credentials people already have just work. */
+const SIGV4_ENV = {
+  kind: "sigv4",
+  accessKeyIdEnv: "AWS_ACCESS_KEY_ID",
+  secretAccessKeyEnv: "AWS_SECRET_ACCESS_KEY",
+  sessionTokenEnv: "AWS_SESSION_TOKEN",
+} as const;
+
+/**
+ * Region and service from an AWS host such as
+ * `abc123.execute-api.eu-west-1.amazonaws.com`. Default: us-east-1, execute-api.
+ */
+export function awsRegionService(urls: string[]): { region: string; service: string } {
+  for (const u of urls) {
+    const m = u.match(
+      /(?:^|\/\/|\.)([a-z0-9-]+)\.([a-z]{2}(?:-gov)?-[a-z]+-\d)\.(?:amazonaws\.com|on\.aws)/,
+    );
+    // Lambda function URLs (…lambda-url.<region>.on.aws) sign as "lambda".
+    if (m) return { service: m[1] === "lambda-url" ? "lambda" : m[1]!, region: m[2]! };
+  }
+  return { region: "us-east-1", service: "execute-api" };
 }
 
 type OAuthFlows = Extract<SecuritySchemeObject, { type: "oauth2" }>["flows"];
