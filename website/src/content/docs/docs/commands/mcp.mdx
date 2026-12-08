@@ -36,6 +36,7 @@ loadam-out/mcp/
   client.js          - calls your API with fetch
   auth.js            - reads credentials from env vars
   env.js             - loads .env next to bin.js, if there is one
+  sign.js            - signs each request (only for HMAC or SigV4 APIs)
   package.json       - pins @modelcontextprotocol/sdk
   .env.example       - BASE_URL and the env vars your auth needs
   README.md          - setup snippets for MCP clients
@@ -121,7 +122,7 @@ claude mcp add petstore -- node /abs/path/to/loadam-out/mcp/bin.js
 
 The generated code never contains your secrets. `auth.js` reads them from environment variables when the server runs. Set them in the client's `env` block for that server, in the shell that starts it, or in a `.env` file next to `bin.js` (copy `.env.example`). Values from the client or shell win over `.env`.
 
-Bearer, API key, and basic auth work out of the box. For OAuth2 client credentials, the server only generates placeholders in this version, so you'll need to wire up the token request yourself.
+Bearer, API key, and basic auth work out of the box. So do signed requests: for HMAC (set up in `loadam.config.json`) and AWS SigV4 (read from API Gateway exports), `sign.js` signs every call just before it's sent, using the same env vars as `loadam test`. Signatures carry a timestamp, so keep the machine's clock in sync. For OAuth2 client credentials, the server only generates placeholders in this version, so you'll need to wire up the token request yourself.
 
 ## HTTP transport
 

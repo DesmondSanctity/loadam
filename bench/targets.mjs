@@ -7,6 +7,54 @@
 //                  { op: "METHOD /template", kind }. Any other finding is a
 //                  false positive. Targets without `drift` expect zero findings.
 
+// A multipart upload on a signed API. The signature covers the body, so the
+// client must sign the exact multipart bytes it sends, boundary and all.
+const signedUpload = {
+  method: "POST",
+  template: "/attachments",
+  operation: ({ json }) => ({
+    operationId: "uploadAttachment",
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          schema: {
+            type: "object",
+            required: ["note", "file"],
+            properties: {
+              note: { type: "string" },
+              file: { type: "string", format: "binary" },
+            },
+          },
+        },
+      },
+    },
+    responses: {
+      201: {
+        description: "Stored",
+        content: json({ type: "object", properties: { bytes: { type: "integer" } } }),
+      },
+      400: { description: "Not a multipart body with a file" },
+    },
+  }),
+  handle: ({ contentType, raw }) => {
+    if (contentType !== "multipart/form-data")
+      return {
+        status: 400,
+        body: { error: `got ${contentType}` },
+        reason: `sent ${contentType || "no content-type"}`,
+      };
+    if (!/name="file"; filename=/.test(raw) || !/name="note"/.test(raw))
+      return { status: 400, body: { error: "need note and file parts" }, reason: "missing parts" };
+    return { status: 201, body: { bytes: raw.length } };
+  },
+  example: () => ({
+    method: "POST",
+    path: "/attachments",
+    body: '--b0\r\nContent-Disposition: form-data; name="note"\r\n\r\nhi\r\n--b0\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\nContent-Type: application/octet-stream\r\n\r\nbytes\r\n--b0--\r\n',
+    contentType: "multipart/form-data; boundary=b0",
+  }),
+};
+
 export const targets = [
   {
     name: "petstore",
@@ -287,7 +335,7 @@ export const targets = [
     name: "hmac",
     title: "HMAC-signed requests",
     tests:
-      "Every request must carry base64(HMAC-SHA256(secret, timestamp + method + path + body)) with a fresh timestamp and a key id, and the spec declares no scheme: the recipe is in auth.signing in loadam.config.json. Bodies must be signed byte for byte.",
+      "Every request must carry base64(HMAC-SHA256(secret, timestamp + method + path + body)) with a fresh timestamp and a key id, and the spec declares no scheme: the recipe is in auth.signing in loadam.config.json. Bodies must be signed byte for byte, multipart uploads included.",
     smoke: true,
     load: true,
     auth: {
@@ -324,12 +372,13 @@ export const targets = [
         },
       },
     ],
+    extras: [signedUpload],
   },
   {
     name: "sigv4",
     title: "AWS SigV4",
     tests:
-      "An API Gateway export (x-amazon-apigateway-authtype: awsSigv4, region in the server host) that checks AWS Signature Version 4 on every request, with temporary credentials (a session token). loadam must map it from the spec alone, with the standard AWS env vars.",
+      "An API Gateway export (x-amazon-apigateway-authtype: awsSigv4, region in the server host) that checks AWS Signature Version 4 on every request, with temporary credentials (a session token), including a multipart upload. loadam must map it from the spec alone, with the standard AWS env vars.",
     smoke: true,
     load: true,
     auth: {
@@ -352,6 +401,7 @@ export const targets = [
         fields: { queue: { type: "string", required: true } },
       },
     ],
+    extras: [signedUpload],
   },
   {
     name: "session",

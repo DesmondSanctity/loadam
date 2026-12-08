@@ -136,7 +136,7 @@ describe("the k6 and Node signers agree", () => {
     });
   }
 
-  it("signs a multipart body (an object k6 encodes) as empty", () => {
+  it("signs a body that isn't a string as empty (requests with no body)", () => {
     vi.useFakeTimers({ now: NOW });
     const a = request({ body: { file: "x" } as unknown as string });
     const b = request({ body: "" });
@@ -248,6 +248,82 @@ describe("compileK6 — signed requests", () => {
     const { auth } = compileK6(ir);
     const op = ir.operations.find((o) => o.id === "listNotes")!;
     expect(auth.setsFor(op)).toEqual([["key", "signing"]]);
+  });
+
+  it("writes multipart bodies itself when signing, so the signed bytes are the sent bytes", () => {
+    const ir = applyConfig(
+      signedIr({
+        paths: {
+          "/files": {
+            post: {
+              operationId: "upload",
+              requestBody: {
+                content: {
+                  "multipart/form-data": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        note: { type: "string" },
+                        file: { type: "string", format: "binary" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: { 201: { description: "ok" } },
+            },
+          },
+        },
+      }),
+      hmacConfig,
+    );
+    const flow = compileK6(ir).files["flow.js"]!;
+    expect(flow).toContain('body: __multipartText(withRefs("upload"');
+    expect(flow).toContain(', ["file"])');
+    expect(flow).toContain("'Content-Type': 'multipart/form-data; boundary=' + __BOUNDARY");
+    expect(flow).toContain("function __multipartText(body, fileFields)");
+    expect(flow).not.toContain("__multipart(withRefs");
+
+    // The helper, run as k6 would run it: a well-formed body with the file part.
+    const fn = new Function(
+      "http",
+      `${flow.match(/\/\/ Form bodies[\s\S]*?\n}\n/)![0]}
+${flow.match(/const __BOUNDARY[\s\S]*?\n}\n/)![0]}
+return { __multipartText, __BOUNDARY };`,
+    )({}) as { __multipartText: (b: object, f: string[]) => string; __BOUNDARY: string };
+    const B = fn.__BOUNDARY;
+    expect(fn.__multipartText({ note: 'say "hi"', file: "ignored" }, ["file"])).toBe(
+      `--${B}\r\nContent-Disposition: form-data; name="note"\r\n\r\nsay "hi"\r\n` +
+        `--${B}\r\nContent-Disposition: form-data; name="file"; filename="upload.bin"\r\nContent-Type: application/octet-stream\r\n\r\nloadam test bytes\r\n` +
+        `--${B}--\r\n`,
+    );
+  });
+
+  it("leaves unsigned multipart to k6", () => {
+    const flow = compileK6(
+      signedIr({
+        paths: {
+          "/files": {
+            post: {
+              operationId: "upload",
+              requestBody: {
+                content: {
+                  "multipart/form-data": {
+                    schema: {
+                      type: "object",
+                      properties: { file: { type: "string", format: "binary" } },
+                    },
+                  },
+                },
+              },
+              responses: { 201: { description: "ok" } },
+            },
+          },
+        },
+      }),
+    ).files["flow.js"]!;
+    expect(flow).toContain("__multipart(withRefs");
+    expect(flow).not.toContain("__multipartText");
   });
 
   it("leaves rigs without signing untouched", () => {
