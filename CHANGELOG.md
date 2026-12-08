@@ -4,6 +4,14 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **The MCP server signs requests.** For HMAC and AWS SigV4 APIs, the generated server now writes a `sign.js` and signs every call just before it's sent, with the same env vars as the k6 rig (the SigV4 session token is optional). Before, it only wrote a note, and calls to signed APIs were rejected.
+
+### Fixed
+
+- **Signed multipart uploads in k6.** k6 built multipart bodies itself, so a signed rig signed them as empty and APIs that hash the body rejected them. When signing is on, loadam now writes the multipart body and boundary itself, so the signed bytes are the sent bytes. The `hmac` and `sigv4` bench targets now include a multipart upload.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

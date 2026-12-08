@@ -206,7 +206,7 @@ The templates can use these placeholders, all computed once per request so the s
 
 `algorithm` is `sha256` (default), `sha1` or `sha512`. `secretEncoding` says how the secret env var is written: `utf8` (default), `base64` or `hex`. `signatureEncoding` is `hex` (default) or `base64`. To sign in place of a scheme the spec declares, name it with `scheme`.
 
-Signatures carry a timestamp, so keep the load generator's clock in sync: most APIs refuse signatures a few minutes off. A rejected signature stops the run with exit code 2 before any load, like wrong credentials. k6 builds multipart bodies itself, so they're signed as empty; APIs that hash the body will reject those requests.
+Signatures carry a timestamp, so keep the load generator's clock in sync: most APIs refuse signatures a few minutes off. A rejected signature stops the run with exit code 2 before any load, like wrong credentials. Multipart uploads are signed too: when signing is on, loadam writes the multipart body and its boundary itself, so the signed bytes are the bytes that go out.
 
 ## One user per virtual user
 
@@ -242,7 +242,7 @@ A `403` only prints a warning, because the credentials may be valid but lack acc
 
 ## Contract tests and drift checks
 
-`loadam contract` and `loadam diff` use the same login, OAuth2 grants, signatures and client certificate. The contract suite fetches a new token when the old one expires, so long suites keep working. Signed requests are signed as they're sent, including in the stateful run. Cases where Schemathesis drops or mangles a signed header on purpose (to check that the API rejects them) go out unsigned. The generated MCP server doesn't log in, fetch tokens or sign requests for you: for logins and OAuth2, set the scheme's token env var instead.
+`loadam contract` and `loadam diff` use the same login, OAuth2 grants, signatures and client certificate. The contract suite fetches a new token when the old one expires, so long suites keep working. Signed requests are signed as they're sent, including in the stateful run. Cases where Schemathesis drops or mangles a signed header on purpose (to check that the API rejects them) go out unsigned. The generated MCP server signs requests (HMAC and SigV4) with the same env vars, but doesn't log in or fetch tokens: for logins and OAuth2, set the scheme's token env var instead.
 
 ## How it's measured
 

@@ -232,7 +232,7 @@ loadam handles CRUD-style specs end-to-end, including nested resources, wrapped 
 
 ¹ k6 test, contract suite, and `diff`. The generated MCP server leaves OAuth2 for you to wire up. For browser logins (PKCE, device flow), sign in once and give loadam the refresh token.
 ² A login operation in the spec (or in `loadam.config.json`) that returns a token or a session cookie.
-³ k6 test, contract suite, and `diff`. SigV4 is read from API Gateway exports; HMAC recipes are set in `loadam.config.json`.
+³ k6 test, contract suite, `diff`, and the generated MCP server. SigV4 is read from API Gateway exports; HMAC recipes are set in `loadam.config.json`.
 
 ## Examples
 
