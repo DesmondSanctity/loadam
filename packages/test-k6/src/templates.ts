@@ -248,6 +248,23 @@ function __formText(fields) {
   return Object.keys(fields).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(fields[k]); }).join('&');
 }
 
+// Multipart built here rather than by k6, so the signed bytes are the sent
+// bytes. The boundary is fixed; fixture values never contain it.
+const __BOUNDARY = 'loadam-boundary-7d3f1c9a5e2b';
+function __multipartText(body, fileFields) {
+  const fields = __form(body);
+  for (const f of fileFields) delete fields[f];
+  const q = function (s) { return String(s).replace(/"/g, '%22').replace(/\\r|\\n/g, ' '); };
+  let out = '';
+  for (const k in fields) {
+    out += '--' + __BOUNDARY + '\\r\\nContent-Disposition: form-data; name="' + q(k) + '"\\r\\n\\r\\n' + fields[k] + '\\r\\n';
+  }
+  for (const f of fileFields) {
+    out += '--' + __BOUNDARY + '\\r\\nContent-Disposition: form-data; name="' + q(f) + '"; filename="upload.bin"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\nloadam test bytes\\r\\n';
+  }
+  return out + '--' + __BOUNDARY + '--\\r\\n';
+}
+
 `
     : ""
 }function __text(body) {
@@ -371,6 +388,13 @@ function encodeBody(
   }
   if (base === "multipart/form-data") {
     const files = binaryFields(ir, op.body?.contentTypes[ct]?.schema);
+    if (signing) {
+      // Signed: loadam writes the multipart bytes and boundary, so they can be hashed.
+      return {
+        bodyExpr: `__multipartText(${fixture}, ${JSON.stringify(files)})`,
+        headersWithCT: `Object.assign(${headersExpr}, { 'Content-Type': 'multipart/form-data; boundary=' + __BOUNDARY })`,
+      };
+    }
     // No Content-Type header: k6 sets it, with the multipart boundary.
     return {
       bodyExpr: `__multipart(${fixture}, ${JSON.stringify(files)})`,

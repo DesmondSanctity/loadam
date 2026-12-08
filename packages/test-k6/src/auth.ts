@@ -705,7 +705,8 @@ function __parseUrl(u) {
   return { host: (m[1] || '').toLowerCase(), path: m[2] || '/', query: m[3] || '' };
 }
 
-// The bytes that are sent. k6 builds multipart bodies itself, so those sign as empty.
+// The bytes that are sent. Signed rigs build every body as a string (forms and
+// multipart included), so anything else is a request with no body.
 function __bodyText(b) {
   return typeof b === 'string' ? b : '';
 }
