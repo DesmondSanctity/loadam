@@ -28,7 +28,7 @@ That's it. One spec → a load test, a contract suite, a drift check, and an MCP
 
 Both are compiled from the same **Intermediate Representation (IR)** built from your spec.
 
-> **What's new in 0.5.0**: three more kinds of gated API work in load tests, contract tests and `loadam diff`. OAuth2 logins that need a user (the password grant, and refresh tokens for browser logins such as PKCE), client certificates for mutual TLS, and signed requests: AWS SigV4, read straight from API Gateway exports, or an HMAC recipe of the API's own. Wrong credentials, a rejected certificate or a rejected signature stop the run with exit code 2 before any load. See the [CHANGELOG](CHANGELOG.md#050---2026-12-06) for the full list.
+> **What's new in 0.5.1**: signed requests now work everywhere. The generated MCP server signs HMAC and AWS SigV4 calls, and k6 load tests sign multipart uploads byte for byte. 0.5.0 added the rest: OAuth2 logins that need a user (the password grant, and refresh tokens for browser logins such as PKCE), client certificates for mutual TLS, and signed requests: AWS SigV4, read straight from API Gateway exports, or an HMAC recipe of the API's own. Wrong credentials, a rejected certificate or a rejected signature stop the run with exit code 2 before any load. See the [CHANGELOG](CHANGELOG.md#051---2026-12-08) for the full list.
 
 ---
 

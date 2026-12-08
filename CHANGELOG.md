@@ -4,6 +4,8 @@ All notable changes are documented here. The format is loosely based on [Keep a 
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
 ### Added
 
 - **The MCP server signs requests.** For HMAC and AWS SigV4 APIs, the generated server now writes a `sign.js` and signs every call just before it's sent, with the same env vars as the k6 rig (the SigV4 session token is optional). Before, it only wrote a note, and calls to signed APIs were rejected.
