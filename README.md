@@ -7,6 +7,8 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
 > Point loadam at an OpenAPI spec. Get back a working **k6 load test**, a **Schemathesis contract suite**, a **drift check** against your live API, and an **MCP server** for agents. OSS, Apache 2.0.
+>
+> **Website and docs:** [loadam.pages.dev](https://loadam.pages.dev)
 
 <p align="center">
  <img src="https://raw.githubusercontent.com/DesmondSanctity/loadam/main/.github/assets/demo.svg" alt="loadam in 30 seconds" width="720">

@@ -1,4 +1,4 @@
-# loadam.dev
+# loadam website
 
 Landing page + docs for [loadam](https://github.com/DesmondSanctity/loadam).
 

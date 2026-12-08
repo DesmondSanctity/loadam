@@ -41,3 +41,6 @@ packages/cli/LICENSE
 
 # accuracy benchmark run output
 bench/.out/
+
+# Local Claude Code config (dev-server launch settings)
+.claude/
