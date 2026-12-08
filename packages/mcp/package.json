@@ -1,7 +1,7 @@
 {
   "name": "@loadam/mcp",
   "version": "0.0.0",
-  "description": "Loadam MCP compiler — emit a runnable MCP server from an API spec",
+  "description": "Loadam MCP compiler \u2014 emit a runnable MCP server from an API spec",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -25,6 +25,7 @@
   },
   "devDependencies": {
     "@loadam/graph": "workspace:*",
+    "@loadam/test-drift": "workspace:*",
     "@types/node": "^22.10.5",
     "tsup": "^9.0.0",
     "typescript": "^5.7.2",

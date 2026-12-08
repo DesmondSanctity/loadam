@@ -212,6 +212,9 @@ importers:
       '@loadam/graph':
         specifier: workspace:*
         version: link:../graph
+      '@loadam/test-drift':
+        specifier: workspace:*
+        version: link:../test-drift
       '@types/node':
         specifier: ^22.10.5
         version: 22.19.17

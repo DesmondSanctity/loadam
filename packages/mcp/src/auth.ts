@@ -7,6 +7,10 @@ export interface McpAuth {
   query: Record<string, string>;
   /** Required env vars. */
   envVars: string[];
+  /** Env vars read when set (an AWS session token). */
+  optionalEnvVars: string[];
+  /** Profiles that sign each request (HMAC, SigV4); emitted into sign.js. */
+  signers: Signer[];
   /** README notes. */
   notes: string[];
 }
@@ -15,18 +19,28 @@ export interface McpAuth {
  * Translate IR auth profiles into runtime artifacts for the emitted MCP server.
  * Mirrors @loadam/test-k6's emitAuth — single source of behaviour across rigs.
  */
+export type Signer = Extract<AuthProfile, { kind: "hmac" | "sigv4" }>;
+
 export function emitAuth(ir: IR): McpAuth {
   const headers: Record<string, string> = {};
   const query: Record<string, string> = {};
   const envVars = new Set<string>();
+  const optionalEnvVars = new Set<string>();
   const notes: string[] = [];
+  const signers: Signer[] = [];
 
-  for (const profile of ir.auth) apply(profile, headers, query, envVars, notes);
+  for (const profile of ir.auth) {
+    apply(profile, headers, query, envVars, notes);
+    if (profile.kind === "hmac" || profile.kind === "sigv4") signers.push(profile);
+    if (profile.kind === "sigv4") optionalEnvVars.add(profile.sessionTokenEnv);
+  }
 
   return {
     headers,
     query,
     envVars: [...envVars].sort(),
+    optionalEnvVars: [...optionalEnvVars].sort(),
+    signers,
     notes,
   };
 }
@@ -92,13 +106,17 @@ function apply(
       notes.push(`Custom auth signer "${p.signerRef}" — wire manually.`);
       return;
     case "hmac":
+      envVars.add(p.secretEnv);
+      if (p.keyIdEnv) envVars.add(p.keyIdEnv);
       notes.push(
-        `Signed requests "${p.id}" (HMAC): the MCP server doesn't sign requests, so calls to these operations will be rejected.`,
+        `Signed requests "${p.id}": every call is signed with HMAC-${p.algorithm.toUpperCase()} keyed with \`${p.secretEnv}\`. Signatures carry a timestamp, so keep this machine's clock in sync.`,
       );
       return;
     case "sigv4":
+      envVars.add(p.accessKeyIdEnv);
+      envVars.add(p.secretAccessKeyEnv);
       notes.push(
-        `AWS SigV4 "${p.id}": the MCP server doesn't sign requests, so calls to these operations will be rejected.`,
+        `AWS SigV4 "${p.id}": every call is signed for ${p.service} in ${p.region} with \`${p.accessKeyIdEnv}\` and \`${p.secretAccessKeyEnv}\` (and \`${p.sessionTokenEnv}\` when set). AWS rejects signatures more than 5 minutes off, so keep this machine's clock in sync.`,
       );
       return;
     case "login":

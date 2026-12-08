@@ -1,6 +1,7 @@
 import type { IR } from "@loadam/core";
 import { emitAuth } from "./auth.js";
 import { type CurateOptions, type ToolDef, curateTools } from "./curate.js";
+import { emitSignJs } from "./sign.js";
 import {
   emitAuthJs,
   emitBinJs,
@@ -59,6 +60,7 @@ export function compileMcp(ir: IR, opts: CompileMcpOptions = {}): CompileMcpResu
     ".env.example": emitEnvExample(ctx),
     "README.md": emitReadme(ctx),
   };
+  if (auth.signers.length) files["sign.js"] = emitSignJs(auth.signers);
 
   return { files, tools, envVars: auth.envVars };
 }
